@@ -58,3 +58,7 @@ See datasets/http_load_report.json for the additional bounded local benchmark an
 ## First remote deployment result
 
 The deployment-acceptance job in https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638415426 passed. It exercised the actual Docker Compose installation with PostgreSQL, authenticated health/recovery/ingestion checks, Prometheus and Grafana, then restored a database dump into a disposable database and matched row counts. The unit job initially failed due to the PostgreSQL test DSN escaping; the fix is tracked separately. Target-specific staging/production acceptance, real telemetry, identity, TLS and independent security review remain mandatory.
+
+## Browser and dependency assurance
+
+The follow-up remote run (51638827658) confirmed 32/32 tests and both deployment jobs. v11 adds automated Chromium dashboard acceptance and a Python deployment dependency vulnerability gate. These are separate evidence from independent security review, browser accessibility testing, container OS scans, SSO and real production acceptance.

@@ -213,4 +213,14 @@ See `docs/TECHNICAL_REPORT.md` for a demonstration and verification checklist. N
 
 ### Remote CI evidence
 
-The deployment-acceptance job in [first GitHub Actions run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638415426) passed: PostgreSQL database, readiness, scoped authorization, controlled child-process recovery, idempotent ingestion, Prometheus scraping, Grafana dashboard and PostgreSQL dump/restore row-count comparison. The separate unit job exposed a PostgreSQL test URL encoding issue; the regression fix uses percent-encoded spaces for libpq. The final unit status is visible in the Actions history. These results validate a disposable CI stack, not production workloads or enterprise security compliance.
+The deployment-acceptance job in [first GitHub Actions run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638415426) passed: PostgreSQL database, readiness, scoped authorization, controlled child-process recovery, idempotent ingestion, Prometheus scraping, Grafana dashboard and PostgreSQL dump/restore row-count comparison. The separate unit job exposed a PostgreSQL test URL encoding issue; the regression fix uses percent-encoded spaces for libpq. The follow-up [CI run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638827658) passed both jobs and all 32 tests, including the PostgreSQL test. These results validate a disposable CI stack, not production workloads or enterprise security compliance.
+
+### Browser and dependency assurance (v11)
+
+The workflow adds a real headless Chromium acceptance job using a disposable local SQLite database and temporary role credentials. It exercises the dashboard, simulation plan/approval/rollback/recovery, forecast, log analysis, controlled real worker restart, persistence, viewer permissions and mobile layout overflow. Run locally after installing the optional browser dependency:
+
+    python -m pip install -r requirements.txt -r requirements-browser.txt
+    python -m playwright install chromium
+    python browser_acceptance.py
+
+A separate dependency-security job uses pip-audit against requirements-deploy.txt, the same manifest used in Docker (including PostgreSQL and Gunicorn). It checks known package advisories for the resolved dependency set, not an independent penetration test or a container OS vulnerability scan. Unpinned transitive resolution may change; production release requires an approved lockfile and image scan.

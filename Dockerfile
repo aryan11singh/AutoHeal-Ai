@@ -1,8 +1,8 @@
 FROM python:3.12-slim
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 AUTOHEAL_DB=/data/autoheal.db
 WORKDIR /app
-COPY requirements.txt requirements-postgres.txt ./
-RUN pip install --no-cache-dir -r requirements.txt -r requirements-postgres.txt "gunicorn>=23.0.0,<24" && useradd -m autoheal && mkdir /data && chown autoheal:autoheal /data
+COPY requirements.txt requirements-postgres.txt requirements-deploy.txt ./
+RUN pip install --no-cache-dir -r requirements-deploy.txt && useradd -m autoheal && mkdir /data && chown autoheal:autoheal /data
 COPY app.py intelligence.py sandbox_service.py storage.py advisor.py process_lab.py lab_worker.py measured_model.py wsgi.py ./
 COPY static ./static
 COPY models/measured_latency.json ./models/measured_latency.json
