@@ -1,0 +1,8 @@
+services:
+  autoheal:
+    environment:
+      AUTOHEAL_OIDC_ISSUER: ${AUTOHEAL_OIDC_ISSUER:?Set trusted HTTPS Keycloak realm issuer}
+      AUTOHEAL_OIDC_CLIENT_ID: ${AUTOHEAL_OIDC_CLIENT_ID:?Set registered client ID}
+      AUTOHEAL_OIDC_CLIENT_SECRET: ${AUTOHEAL_OIDC_CLIENT_SECRET:?Set private client secret}
+      AUTOHEAL_OIDC_CALLBACK: ${AUTOHEAL_OIDC_CALLBACK:?Set exact registered HTTPS callback}
+      AUTOHEAL_SESSION_SECRET: ${AUTOHEAL_SESSION_SECRET:?Set random private session signing secret}

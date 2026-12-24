@@ -122,9 +122,49 @@ jobs:
         run: docker compose -f compose.yaml -f compose.tls.yaml up --build -d
       - name: Ensure backend port is not published
         run: |
-          test -z "$(docker compose -f compose.yaml -f compose.tls.yaml port autoheal 5050 2>/dev/null || true)"
+          container=$(docker compose -f compose.yaml -f compose.tls.yaml ps -q autoheal)
+          docker inspect --format '{{json .HostConfig.PortBindings}}' "$container" | python -c 'import json,sys; data=json.load(sys.stdin); assert not any((data or {}).values()), data'
       - name: Verified TLS, security and bounded load acceptance
         run: python tls_acceptance.py
       - name: Stop disposable TLS stack
         if: always()
         run: docker compose -f compose.yaml -f compose.tls.yaml down --volumes
+
+  keycloak-sso-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install -r requirements-deploy.txt -r requirements-browser.txt
+      - run: python -m playwright install --with-deps chromium
+      - name: Generate ephemeral Keycloak credentials and certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in AUTOHEAL_OIDC_CLIENT_SECRET AUTOHEAL_SESSION_SECRET OPERATOR_SSO_PASSWORD VIEWER_SSO_PASSWORD UNASSIGNED_SSO_PASSWORD LEGACY_OPERATOR_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+          done
+          cert="$RUNNER_TEMP/sso.crt"
+          key="$RUNNER_TEMP/sso.key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout "$key" -out "$cert"
+          chmod 644 "$cert" "$key"
+          printf 'AUTOHEAL_TLS_CERT_FILE=%s\nAUTOHEAL_TLS_KEY_FILE=%s\nKEYCLOAK_REALM_FILE=%s\n' "$cert" "$key" "$RUNNER_TEMP/autoheal-realm.json" >> "$GITHUB_ENV"
+      - run: python deployment/generate_keycloak_realm.py
+      - name: Start disposable TLS Keycloak
+        run: |
+          chmod 644 "$KEYCLOAK_REALM_FILE"
+          docker run --rm -d --name autoheal-keycloak -p 127.0.0.1:9443:8443 \
+            -v "$KEYCLOAK_REALM_FILE:/opt/keycloak/data/import/autoheal-realm.json:ro" \
+            -v "$AUTOHEAL_TLS_CERT_FILE:/opt/keycloak/conf/staging.crt:ro" \
+            -v "$AUTOHEAL_TLS_KEY_FILE:/opt/keycloak/conf/staging.key:ro" \
+            quay.io/keycloak/keycloak:26.8.4 start-dev --import-realm --hostname=https://127.0.0.1:9443 --https-certificate-file=/opt/keycloak/conf/staging.crt --https-certificate-key-file=/opt/keycloak/conf/staging.key
+      - name: Actual browser OIDC role acceptance
+        run: python sso_acceptance.py
+      - name: Stop disposable Keycloak
+        if: always()
+        run: docker stop autoheal-keycloak || true

@@ -22,6 +22,7 @@ function renderChart(samples){
 }
 function render(data){
   for(const k of ['cpu','memory']){$(k).textContent=fmt(data.live_host[k]);$(`${k}-bar`).style.width=fmt(data.live_host[k]);}
+  $('sign-out').hidden=data.auth_mode!=='sso';
   $('runtime-status').textContent=`Storage: ${data.database} | Role: ${data.role} | ${data.advisor_enabled?'Local LLM enabled':'Local LLM off'}`;
   $('open').textContent=(data.counts.open||0)+(data.counts.approved||0);$('resolved').textContent=data.counts.resolved||0;
   $('incident-count').textContent=`${data.incidents.length} recent incidents`;
@@ -71,3 +72,5 @@ $('recent-batches').addEventListener('click',()=>perform($('recent-batches'),asy
 
 async function refreshProcess(role){const p=await api('/api/process-lab');const events=await api('/api/process-lab/events');$('process-state').innerHTML=`<article><span>STATE</span><strong>${esc(p.state)}</strong></article><article><span>PID</span><strong>${p.pid??'-'}</strong></article><article><span>RSS (MiB)</span><strong>${(p.rss_bytes/1048576).toFixed(1)}</strong></article>`;$('process-detail').textContent=`Health probe: ${p.probe_ok?'passed':'not healthy'} | Latency: ${p.probe_latency_ms??'-'} ms | Last PID: ${p.previous_pid??'-'} | Exit code: ${p.exit_code??'-'}`;const allowed={start:['stopped'],crash:['healthy','degraded'],degrade:['healthy'],approve:['failed','degraded'],recover:['approved']};for(const b of $('process-actions').querySelectorAll('button'))b.disabled=role==='viewer'||(b.dataset.process!=='stop'&&!allowed[b.dataset.process].includes(p.state));$('measured-prediction').textContent=p.measured_latency_score===null?'Measured latency classifier: no live sample.':`Measured latency degradation score: ${fmt(p.measured_latency_score*100)}. Trained on measured local fault-injection sessions, not calibrated production probability.`;$('process-events').innerHTML=events.events.slice(0,5).map(e=>`<article class="audit-item"><span class="event-dot"></span><div><strong>${esc(e.action.toUpperCase())} · ${esc(e.payload.state)}</strong><p>PID ${e.payload.pid??'-'} | Probe ${e.payload.probe_ok?'passed':'unhealthy'}</p><time>${esc(date(e.time))}</time></div></article>`).join('');}
 $('process-actions').addEventListener('click',async e=>{const b=e.target.closest('button[data-process]');if(!b||busy)return;setBusy(true);b.disabled=true;try{const r=await api(`/api/process-lab/${b.dataset.process}`,{});notice(`Owned process: ${r.state} | PID ${r.pid??'-'}`);await refresh();}catch(error){notice(error.message,true);await refresh().catch(()=>{});}finally{setBusy(false);}});
+
+$('sign-out').addEventListener('click',async()=>{try{await api('/auth/logout',{});window.location.assign('/auth/signed-out');}catch(e){notice(e.message,true);}});

@@ -1,3 +1,4 @@
 -r requirements.txt
 -r requirements-postgres.txt
 gunicorn>=23.0.0,<24
+authlib>=1.5,<2

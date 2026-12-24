@@ -246,3 +246,13 @@ The optional Compose TLS overlay removes the backend's published port and expose
     python tls_acceptance.py
 
 The acceptance script verifies certificates against the specified trust file, checks authentication, authorization, cross-origin write blocking, request size limits, security headers and ingestion idempotency, then performs 200 bounded concurrent read requests. The CI stack generates a disposable localhost certificate; real deployment requires the organization's trusted certificate, reviewed networking and identity configuration. Do not enable AUTOHEAL_TRUST_TLS_PROXY on a directly reachable backend. Gunicorn trusts only the single proxy's scheme header, not forwarded host, address or identity.
+
+## Keycloak SSO (staging integration)
+
+The optional Keycloak mode uses OIDC authorization code + PKCE, signature/issuer/audience/nonce validation through Authlib, a secure ten-minute local session and explicit client role mapping. Configure Keycloak realm roles autoheal-operator and autoheal-viewer and an ID-token mapper called autoheal_roles. Unknown roles fail closed; Basic human operator/viewer authentication is not accepted when SSO is enabled. A scoped collector may still ingest using its distinct service credential. The app stores no access/refresh tokens in its cookie. The sign-out button ends only the AutoHeal session, not the global Keycloak session; immediate session revocation and organization-wide logout must be designed with the actual identity team.
+
+Use an HTTPS Keycloak issuer reachable from the application container, a confidential client with standard flow and S256 PKCE, exact callback URI, private client secret and a random session signing secret. The TLS and SSO overlays are optional:
+
+    docker compose -f compose.yaml -f compose.tls.yaml -f compose.sso.yaml up --build
+
+The overlay reads AUTOHEAL_OIDC_ISSUER, AUTOHEAL_OIDC_CLIENT_ID, AUTOHEAL_OIDC_CLIENT_SECRET, AUTOHEAL_OIDC_CALLBACK and AUTOHEAL_SESSION_SECRET from the environment, never source. The CI job launches actual disposable Keycloak with an ephemeral realm, role accounts and TLS certificate, exercising browser sign-in and role denial. Keycloak start-dev is for disposable testing, not production; production needs a hardened persistent Keycloak deployment, proper certificate and DNS, MFA, provisioning, revocation and audit governance.

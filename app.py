@@ -11,7 +11,7 @@ import math
 
 import numpy as np
 import psutil
-from flask import Flask, jsonify, request, send_from_directory, g
+from flask import Flask, jsonify, request, send_from_directory, g, redirect
 from storage import Store
 from advisor import local_advisor
 from process_lab import ProcessLab
@@ -66,25 +66,39 @@ def diagnosis(sample):
     key = max(ratios, key=ratios.get)
     return SCENARIOS[key][1:]
 
-def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=None, advisor=None, viewer_password=None, collector_password=None):
+def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=None, advisor=None, viewer_password=None, collector_password=None, oidc_config=None):
     app = Flask(__name__, static_folder=str(BASE/'static'))
     app.config['MAX_CONTENT_LENGTH'] = 65_536
     passwords={name:password for name,password in [('operator',operator_password),('viewer',viewer_password),('collector',collector_password)] if password is not None}
     if any(not isinstance(p,str) or len(p)<12 for p in passwords.values()): raise ValueError('Passwords must contain at least 12 characters.')
     if passwords and 'operator' not in passwords: raise ValueError('Configure operator password first.')
     if len(set(passwords.values()))!=len(passwords): raise ValueError('Role passwords must be distinct.')
+    if oidc_config:
+        from oidc import configure_oidc, session_role
+        configure_oidc(app, oidc_config)
     @app.before_request
     def protect_local_api():
-        g.role='operator' if not passwords else 'anonymous'
-        if request.path != '/healthz' and passwords:
+        g.role='operator' if not passwords and not oidc_config else 'anonymous'
+        if request.path == '/healthz' or (oidc_config and request.path in ('/auth/login','/auth/callback','/auth/logout','/auth/signed-out')):
+            return None
+        if passwords or oidc_config:
             credentials=request.authorization
             username=credentials.username if credentials and credentials.type=='basic' else None
             expected=passwords.get(username)
-            if not expected or not hmac.compare_digest((credentials.password or '').encode(),expected.encode()):
-                return jsonify(error='Valid AutoHeal credentials required.'),401,{'WWW-Authenticate':'Basic realm="AutoHeal", charset="UTF-8"'}
-            g.role=username
-            if username=='viewer' and request.method not in ('GET','HEAD','OPTIONS'): return jsonify(error='Viewer is read-only.'),403
-            if username=='collector' and (request.method!='POST' or request.path!='/api/logs/ingest'): return jsonify(error='Collector access limited to log ingestion.'),403
+            basic_valid=bool(expected and hmac.compare_digest((credentials.password or '').encode(),expected.encode()))
+            if oidc_config:
+                # Human roles must authenticate via Keycloak; only scoped collector Basic remains.
+                g.role=session_role() or ('collector' if basic_valid and username=='collector' else 'anonymous')
+                if g.role=='anonymous':
+                    return redirect('/auth/login') if request.path=='/' else (jsonify(error='Keycloak sign-in required.'),401)
+                if request.method=='POST' and g.role in ('operator','viewer') and request.headers.get('Origin') != request.host_url.rstrip('/'):
+                    return jsonify(error='Same-origin session write required.'),403
+            else:
+                if not basic_valid:
+                    return jsonify(error='Valid AutoHeal credentials required.'),401,{'WWW-Authenticate':'Basic realm="AutoHeal", charset="UTF-8"'}
+                g.role=username
+            if g.role=='viewer' and request.method not in ('GET','HEAD','OPTIONS'): return jsonify(error='Viewer is read-only.'),403
+            if g.role=='collector' and (request.method!='POST' or request.path!='/api/logs/ingest'): return jsonify(error='Collector access limited to log ingestion.'),403
         origin = request.headers.get('Origin')
         if request.method == 'POST' and (request.headers.get('Sec-Fetch-Site') == 'cross-site' or (origin and origin != request.host_url.rstrip('/'))):
             return jsonify(error='Cross-origin write blocked.'), 403
@@ -94,7 +108,7 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         response.headers['X-Frame-Options']='DENY'
         response.headers['Referrer-Policy']='no-referrer'
         response.headers['Content-Security-Policy']="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
-        if request.path.startswith('/api/') or operator_password: response.headers['Cache-Control']='no-store'
+        if request.path.startswith('/api/') or operator_password or oidc_config: response.headers['Cache-Control']='no-store'
         return response
     @app.errorhandler(413)
     def too_large(_): return jsonify(error='Request exceeds 64 KiB.'), 413
@@ -149,7 +163,7 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
             events = [dict(r) for r in db.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 30')]
             samples = [{**dict(r),'payload':json.loads(r['payload'])} for r in db.execute('SELECT * FROM samples ORDER BY id DESC LIMIT 40')][::-1]
             counts = {r['status']:r['n'] for r in db.execute('SELECT status,count(*) n FROM incidents GROUP BY status')}
-        return jsonify(model=report, incidents=incidents, audit=events, samples=samples, counts=counts, live_host={'cpu':psutil.cpu_percent(interval=.1),'memory':psutil.virtual_memory().percent,'disk':psutil.disk_usage(str(BASE.anchor)).percent}, safe_mode=True, authenticated_mode=operator_password is not None, database='PostgreSQL' if database_url else 'SQLite', advisor_enabled=advisor is not None, role=g.role)
+        return jsonify(model=report, incidents=incidents, audit=events, samples=samples, counts=counts, live_host={'cpu':psutil.cpu_percent(interval=.1),'memory':psutil.virtual_memory().percent,'disk':psutil.disk_usage(str(BASE.anchor)).percent}, safe_mode=True, authenticated_mode=operator_password is not None, database='PostgreSQL' if database_url else 'SQLite', advisor_enabled=advisor is not None, role=g.role, auth_mode='sso' if oidc_config else 'basic' if passwords else 'demo')
     @app.get('/api/model/health')
     def model_health():
         with database() as db:
