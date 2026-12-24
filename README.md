@@ -237,3 +237,12 @@ The public LogHub Blue Gene/L (BGL) sample contains genuine historical supercomp
 The measured improvement is on this particular chronological holdout only. Alert labels are correlated with severity, and the 34 holdout alerts are a small sample. This is same-record alert detection, not future failure prediction, not production-wide accuracy, and the classifier does not authorize remediation.
 
 Reproduce: `python bgl_benchmark.py`. Report: `models/bgl_alert_report.json`; privacy-minimized source counts: `datasets/bgl_alert_counts.json`. Source: [LogHub BGL](https://github.com/logpai/loghub/tree/master/BGL), BGL_2k.log_structured.csv, source blob 8ed3a917564276091890ba6f323e5284b09f0227. Research attribution: Adam J. Oliner and Jon Stearley, What Supercomputers Say: A Study of Five System Logs (DSN 2007); Jieming Zhu et al., Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics (ISSRE 2023). This public research benchmark does not substitute for authorized telemetry of the intended deployment.
+
+## HTTPS staging overlay (v12)
+
+The optional Compose TLS overlay removes the backend's published port and exposes only the loopback HTTPS reverse proxy at https://127.0.0.1:8443. Provide an appropriate certificate and key from a private directory via AUTOHEAL_TLS_CERT_FILE and AUTOHEAL_TLS_KEY_FILE (never commit keys). Configure the standard PostgreSQL/operator/viewer/collector environment variables, then:
+
+    docker compose -f compose.yaml -f compose.tls.yaml up --build
+    python tls_acceptance.py
+
+The acceptance script verifies certificates against the specified trust file, checks authentication, authorization, cross-origin write blocking, request size limits, security headers and ingestion idempotency, then performs 200 bounded concurrent read requests. The CI stack generates a disposable localhost certificate; real deployment requires the organization's trusted certificate, reviewed networking and identity configuration. Do not enable AUTOHEAL_TRUST_TLS_PROXY on a directly reachable backend. Gunicorn trusts only the single proxy's scheme header, not forwarded host, address or identity.

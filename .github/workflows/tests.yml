@@ -93,3 +93,38 @@ jobs:
           python-version: '3.12'
       - run: python -m pip install pip-audit
       - run: python -m pip_audit -r requirements-deploy.txt --progress-spinner off
+
+  tls-security-acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Generate disposable TLS certificate and credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for key in POSTGRES_PASSWORD AUTOHEAL_PASSWORD AUTOHEAL_VIEWER_PASSWORD AUTOHEAL_COLLECTOR_PASSWORD; do
+            value=$(openssl rand -hex 24)
+            echo "::add-mask::$value"
+            printf '%s=%s\n' "$key" "$value" >> "$GITHUB_ENV"
+            export "$key=$value"
+          done
+          printf 'AUTOHEAL_DATABASE_URL=postgresql://autoheal:%s@postgres:5432/autoheal\n' "$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
+          cert="$RUNNER_TEMP/autoheal-tls.crt"
+          key="$RUNNER_TEMP/autoheal-tls.key"
+          openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1' -keyout "$key" -out "$cert"
+          chmod 600 "$key"
+          printf 'AUTOHEAL_TLS_CERT_FILE=%s\nAUTOHEAL_TLS_KEY_FILE=%s\n' "$cert" "$key" >> "$GITHUB_ENV"
+      - name: Start isolated HTTPS stack
+        run: docker compose -f compose.yaml -f compose.tls.yaml up --build -d
+      - name: Ensure backend port is not published
+        run: |
+          test -z "$(docker compose -f compose.yaml -f compose.tls.yaml port autoheal 5050 2>/dev/null || true)"
+      - name: Verified TLS, security and bounded load acceptance
+        run: python tls_acceptance.py
+      - name: Stop disposable TLS stack
+        if: always()
+        run: docker compose -f compose.yaml -f compose.tls.yaml down --volumes
