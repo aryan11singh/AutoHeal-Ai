@@ -1,0 +1,13 @@
+{
+  "requests": 500,
+  "concurrency": 8,
+  "http_2xx": 500,
+  "failed_requests": 0,
+  "duration_seconds": 20.381,
+  "requests_per_second": 24.53,
+  "p50_ms": 275.76,
+  "p95_ms": 616.2,
+  "max_ms": 878.33,
+  "process_crash_recovery_verified_over_http": true,
+  "scope": "Loopback Flask development server, mixed read-only requests; not enterprise capacity validation"
+}

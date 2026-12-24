@@ -1,0 +1,6 @@
+__pycache__
+*.db*
+models/*.joblib
+models/registry.json
+.git
+.env

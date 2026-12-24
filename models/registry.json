@@ -1,0 +1,62 @@
+[
+  {
+    "model_id": "isolation_forest",
+    "version": "4.0.0",
+    "file": "isolation_forest.joblib",
+    "sha256": "69d7776858f7526467a8cd559f2947dcade1bd45dc5d823779da64b083abae9c",
+    "scikit_learn_version": "1.8.0",
+    "evaluation": {
+      "name": "Isolation Forest",
+      "training_samples": 1800,
+      "test_samples": 600,
+      "precision": 0.957,
+      "recall": 1.0,
+      "f1": 0.978,
+      "confusion_matrix": [
+        [
+          391,
+          9
+        ],
+        [
+          0,
+          200
+        ]
+      ],
+      "data_source": "Synthetic training and held-out test data (seed 24)",
+      "features": [
+        "cpu",
+        "memory",
+        "latency",
+        "errors"
+      ]
+    }
+  },
+  {
+    "model_id": "mlp_forecast",
+    "version": "4.0.0",
+    "file": "mlp_forecast.joblib",
+    "sha256": "bff6b8eaeb9e44978acbb66d9b045e97c8a6032a2d223690fe89319f9a9a6e50",
+    "scikit_learn_version": "1.8.0",
+    "evaluation": {
+      "name": "Two-hidden-layer MLP",
+      "window": 6,
+      "horizon_samples": 1,
+      "training_samples": 2400,
+      "test_samples": 600,
+      "precision": 0.759,
+      "recall": 0.724,
+      "f1": 0.741,
+      "confusion_matrix": [
+        [
+          413,
+          35
+        ],
+        [
+          42,
+          110
+        ]
+      ],
+      "data_source": "Independent synthetic trajectories; not production validated"
+    }
+  }
+]

@@ -1,0 +1,28 @@
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: autoheal
+      POSTGRES_USER: autoheal
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD privately}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autoheal -d autoheal"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  autoheal:
+    build: .
+    environment:
+      AUTOHEAL_PASSWORD: ${AUTOHEAL_PASSWORD:?Set operator password privately}
+      AUTOHEAL_VIEWER_PASSWORD: ${AUTOHEAL_VIEWER_PASSWORD:-}
+      AUTOHEAL_COLLECTOR_PASSWORD: ${AUTOHEAL_COLLECTOR_PASSWORD:-}
+      AUTOHEAL_DATABASE_URL: ${AUTOHEAL_DATABASE_URL:?Set matching PostgreSQL connection URI}
+    ports:
+      - "127.0.0.1:5050:5050"
+    depends_on:
+      postgres:
+        condition: service_healthy
+volumes:
+  postgres-data:

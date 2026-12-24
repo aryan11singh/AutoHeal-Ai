@@ -1,0 +1,42 @@
+{
+  "name": "Measured Lab Latency Logistic Regression",
+  "features": [
+    "log1p(probe_latency_ms)"
+  ],
+  "coefficient": 2.3822544086267925,
+  "intercept": -4.6352713529467335,
+  "train_sessions": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8
+  ],
+  "test_sessions": [
+    9,
+    10,
+    11,
+    12
+  ],
+  "train_samples": 96,
+  "test_samples": 48,
+  "precision": 1.0,
+  "recall": 1.0,
+  "f1": 1.0,
+  "confusion_matrix": [
+    [
+      24,
+      0
+    ],
+    [
+      0,
+      24
+    ]
+  ],
+  "source": "Measured owned-child latency; controlled artificial fault; session holdout; not production data",
+  "dataset_sha256": "cb45cc243c2a28470961380ef4b5b2697071e7fded8abf2aaf930576b82f43ee",
+  "dataset": "measured_latency.csv"
+}

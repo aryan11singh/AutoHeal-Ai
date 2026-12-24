@@ -1,0 +1,16 @@
+cycle,time_utc,action,state,current_pid,last_pid,exit_code,rss_bytes,probe_latency_ms,probe_ok,action_duration_ms,source
+1,2026-12-24T17:13:11.677566+00:00,start,healthy,13380,13380,,13262848,73.507,True,100.795,measured_owned_child_process
+1,2026-12-24T17:13:11.692258+00:00,crash,failed,,13380,42,0,,False,14.631,measured_owned_child_process
+1,2026-12-24T17:13:11.700381+00:00,approve,approved,,13380,42,0,,False,8.072,measured_owned_child_process
+1,2026-12-24T17:13:11.825634+00:00,recover,healthy,10808,10808,,13258752,94.092,True,125.195,measured_owned_child_process
+1,2026-12-24T17:13:11.845299+00:00,stop,stopped,,10808,0,0,,False,19.57,measured_owned_child_process
+2,2026-12-24T17:13:11.959928+00:00,start,healthy,4580,4580,,13279232,85.792,True,114.564,measured_owned_child_process
+2,2026-12-24T17:13:11.974625+00:00,crash,failed,,4580,42,0,,False,14.651,measured_owned_child_process
+2,2026-12-24T17:13:11.983117+00:00,approve,approved,,4580,42,0,,False,8.445,measured_owned_child_process
+2,2026-12-24T17:13:12.095050+00:00,recover,healthy,8644,8644,,13266944,85.08,True,111.85,measured_owned_child_process
+2,2026-12-24T17:13:12.116442+00:00,stop,stopped,,8644,0,0,,False,21.328,measured_owned_child_process
+3,2026-12-24T17:13:12.212296+00:00,start,healthy,2068,2068,,13340672,73.742,True,95.795,measured_owned_child_process
+3,2026-12-24T17:13:12.222804+00:00,crash,failed,,2068,42,0,,False,10.46,measured_owned_child_process
+3,2026-12-24T17:13:12.230949+00:00,approve,approved,,2068,42,0,,False,8.099,measured_owned_child_process
+3,2026-12-24T17:13:12.319749+00:00,recover,healthy,11636,11636,,13258752,64.248,True,88.747,measured_owned_child_process
+3,2026-12-24T17:13:12.333915+00:00,stop,stopped,,11636,0,0,,False,14.124,measured_owned_child_process

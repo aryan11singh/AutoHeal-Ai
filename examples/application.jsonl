@@ -1,0 +1,3 @@
+{"service":"gateway","level":"INFO","message":"request complete","latency_ms":120}
+{"service":"payments","level":"ERROR","message":"database connection timeout","latency_ms":2100}
+{"service":"worker","level":"WARN","message":"memory limit warning","latency_ms":300}
