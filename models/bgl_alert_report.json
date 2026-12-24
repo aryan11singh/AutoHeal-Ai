@@ -1,0 +1,71 @@
+{
+  "source": "https://github.com/logpai/loghub/blob/master/BGL/BGL_2k.log_structured.csv",
+  "source_git_blob_sha": "8ed3a917564276091890ba6f323e5284b09f0227",
+  "task": "Same-record alert detection, not prediction of future outages",
+  "split": "Timestamp sorted, first 1400 training, last 600 held out; no timestamp ties across cutoff. Grouped by split, Type, Component, Level and alert label; raw text, nodes and timestamps omitted.",
+  "training_samples": 1400,
+  "test_samples": 600,
+  "training_alerts": 109,
+  "test_alerts": 34,
+  "features": [
+    "component=APP",
+    "component=DISCOVERY",
+    "component=HARDWARE",
+    "component=KERNEL",
+    "component=MMCS",
+    "level=ERROR",
+    "level=FATAL",
+    "level=INFO",
+    "level=SEVERE",
+    "level=WARNING",
+    "type=NULL",
+    "type=RAS"
+  ],
+  "model": "Class-balanced Logistic Regression",
+  "model_metrics": {
+    "precision": 0.3778,
+    "recall": 1.0,
+    "f1": 0.5484,
+    "confusion_matrix": [
+      [
+        510,
+        56
+      ],
+      [
+        0,
+        34
+      ]
+    ]
+  },
+  "severity_baseline": {
+    "precision": 0.2857,
+    "recall": 1.0,
+    "f1": 0.4444,
+    "confusion_matrix": [
+      [
+        481,
+        85
+      ],
+      [
+        0,
+        34
+      ]
+    ]
+  },
+  "coefficients": {
+    "component=APP": -0.4777923441098673,
+    "component=DISCOVERY": -0.21735162737185235,
+    "component=HARDWARE": -0.04992770089966578,
+    "component=KERNEL": 0.9658047119722405,
+    "component=MMCS": -0.2375099860761336,
+    "level=ERROR": -0.2932556690600728,
+    "level=FATAL": 3.958367170161397,
+    "level=INFO": -3.466484407372254,
+    "level=SEVERE": -0.11339545627409452,
+    "level=WARNING": -0.1020085839403529,
+    "type=NULL": -0.26727932827151824,
+    "type=RAS": 0.2505023817861595
+  },
+  "intercept": -2.8952399237283686,
+  "limitations": "A small historical research sample. Log severity is a strong proxy for the alert label; this is not independent fault causality, calibrated risk, or representative production accuracy. Raw message text, node identifiers and timestamps are not published."
+}

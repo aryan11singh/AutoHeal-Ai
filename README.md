@@ -224,3 +224,16 @@ The workflow adds a real headless Chromium acceptance job using a disposable loc
     python browser_acceptance.py
 
 A separate dependency-security job uses pip-audit against requirements-deploy.txt, the same manifest used in Docker (including PostgreSQL and Gunicorn). It checks known package advisories for the resolved dependency set, not an independent penetration test or a container OS vulnerability scan. Unpinned transitive resolution may change; production release requires an approved lockfile and image scan.
+
+### Real system-log research benchmark (v11)
+
+The public LogHub Blue Gene/L (BGL) sample contains genuine historical supercomputer logs with alert labels. An offline, class-balanced Logistic Regression benchmark uses 2,000 records: the oldest 1,400 train, the latest 600 evaluate. Only categorical type, component and severity plus aggregate counts by label/split are distributed; raw messages, node IDs and timestamps are not included.
+
+| Method | Precision | Recall | F1 | False positives |
+|---|---:|---:|---:|---:|
+| Logistic Regression | 0.378 | 1.000 | 0.548 | 56 |
+| Non-INFO severity baseline | 0.286 | 1.000 | 0.444 | 85 |
+
+The measured improvement is on this particular chronological holdout only. Alert labels are correlated with severity, and the 34 holdout alerts are a small sample. This is same-record alert detection, not future failure prediction, not production-wide accuracy, and the classifier does not authorize remediation.
+
+Reproduce: `python bgl_benchmark.py`. Report: `models/bgl_alert_report.json`; privacy-minimized source counts: `datasets/bgl_alert_counts.json`. Source: [LogHub BGL](https://github.com/logpai/loghub/tree/master/BGL), BGL_2k.log_structured.csv, source blob 8ed3a917564276091890ba6f323e5284b09f0227. Research attribution: Adam J. Oliner and Jon Stearley, What Supercomputers Say: A Study of Five System Logs (DSN 2007); Jieming Zhu et al., Loghub: A Large Collection of System Log Datasets for AI-driven Log Analytics (ISSRE 2023). This public research benchmark does not substitute for authorized telemetry of the intended deployment.
