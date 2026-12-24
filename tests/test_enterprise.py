@@ -2,9 +2,20 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode, quote
 from app import create_app
 
+def schema_dsn(url, schema):
+    parts=urlsplit(url)
+    # libpq decodes %-escapes but does not treat '+' as a space.
+    return urlunsplit(parts._replace(query=urlencode(parse_qsl(parts.query)+[('options','-c search_path='+schema)],quote_via=quote)))
+
 class EnterpriseTests(unittest.TestCase):
+    def test_postgres_options_use_percent_encoded_space(self):
+        dsn=schema_dsn('postgresql://db.example/test?sslmode=require','test_schema')
+        self.assertIn('options=-c%20search_path%3Dtest_schema',dsn)
+        self.assertNotIn('+',dsn)
+
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(); self.path=Path(self.tmp.name)/'test.db'
     def tearDown(self): self.tmp.cleanup()
@@ -38,13 +49,12 @@ class PostgreSQLTests(unittest.TestCase):
     def test_postgres_workflow(self):
         import psycopg
         from psycopg import sql
-        from urllib.parse import urlsplit, urlunsplit, parse_qsl, urlencode
         from uuid import uuid4
         url=os.environ['AUTOHEAL_TEST_POSTGRES_URL']; schema='test_'+uuid4().hex
         with psycopg.connect(url,autocommit=True) as con:
             con.execute(sql.SQL('CREATE SCHEMA {}').format(sql.Identifier(schema)))
             try:
-                parts=urlsplit(url); dsn=urlunsplit(parts._replace(query=urlencode(parse_qsl(parts.query)+[('options','-c search_path='+schema)])))
+                dsn=schema_dsn(url,schema)
                 c=create_app(database_url=dsn).test_client()
                 i=c.post('/api/simulate',json={'scenario':'memory'}).get_json()['incident']['id']
                 self.assertEqual(c.get(f'/api/lab/{i}').status_code,503)

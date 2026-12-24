@@ -54,3 +54,7 @@ Stop promotion if any mandatory gate is missing. Document exception ownership, r
 Run the complete unittest suite and JavaScript syntax check. The SQLite backup/restore and readiness failure tests use disposable databases. The optional PostgreSQL test skips when a test server is unavailable. The HTTP benchmark uses a temporary local Flask server, mixed read-only requests and a controlled child-process recovery; recorded latency is specific to this host and run, not enterprise throughput.
 
 See datasets/http_load_report.json for the additional bounded local benchmark and docs/DEPLOYMENT_ACCEPTANCE.md for existing acceptance behavior.
+
+## First remote deployment result
+
+The deployment-acceptance job in https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638415426 passed. It exercised the actual Docker Compose installation with PostgreSQL, authenticated health/recovery/ingestion checks, Prometheus and Grafana, then restored a database dump into a disposable database and matched row counts. The unit job initially failed due to the PostgreSQL test DSN escaping; the fix is tracked separately. Target-specific staging/production acceptance, real telemetry, identity, TLS and independent security review remain mandatory.

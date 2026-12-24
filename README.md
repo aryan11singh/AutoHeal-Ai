@@ -23,7 +23,7 @@ python deployment_check.py --database SQLite
 python deployment_check.py --database PostgreSQL --monitoring
 ```
 
-The GitHub Actions workflow now includes a disposable PostgreSQL service database integration test and a separate container deployment acceptance job: it generates ephemeral CI-only credentials, starts the four-service Compose stack, verifies actual scrape and dashboard availability, and cleans up its own test volumes. It must run in GitHub or another Docker-enabled runner before claiming container/monitoring validation. The local authenticated SQLite HTTP acceptance was executed successfully. The child process inherits only minimal environment values, not operator/database credentials.
+The GitHub Actions workflow now includes a disposable PostgreSQL service database integration test and a separate container deployment acceptance job: it generates ephemeral CI-only credentials, starts the four-service Compose stack, verifies actual scrape and dashboard availability, and cleans up its own test volumes. The first remote deployment acceptance job passed; see Remote CI evidence below. The local authenticated SQLite HTTP acceptance was executed successfully. The child process inherits only minimal environment values, not operator/database credentials.
 
 ## Measured telemetry ML (v7)
 
@@ -60,7 +60,7 @@ The optional Compose overlay provisions Prometheus and a Grafana operations dash
 docker compose -f compose.yaml -f compose.monitoring.yaml up --build
 ```
 
-Prometheus is loopback-bound at 9090 and Grafana at 3000. Grafana connects to Prometheus internally. The dashboard is provisioned automatically; these containers have not been run in this authoring environment. Review and pin updated image versions before production.
+Prometheus is loopback-bound at 9090 and Grafana at 3000. Grafana connects to Prometheus internally. The dashboard is provisioned automatically; the container stack passed remote CI deployment acceptance. Review and pin updated image versions before production.
 
 For optional OpenTelemetry traces, install `requirements-otel.txt` and explicitly run the app with the local console trace exporter:
 
@@ -182,7 +182,7 @@ node --check static/app.js
 python train.py
 ```
 
-GitHub Actions workflow is included for Python 3.12. First create a repository under your own GitHub account and upload the source; the workflow will run when pushed. It is configured to test the SQLite and PostgreSQL workflows, build the Docker image and run the disposable authenticated PostgreSQL/Prometheus/Grafana Compose acceptance job, but has not been executed remotely in this release.
+GitHub Actions runs Python 3.12 tests and a disposable authenticated PostgreSQL/Prometheus/Grafana Compose acceptance job on push. The source is published at https://github.com/aryan11singh/AutoHeal-Ai. See the Actions history for current job results.
 
 Dockerfile is included (Gunicorn, non-root process, health check, persistent data). Build and run on a machine where Docker is installed:
 
@@ -192,13 +192,13 @@ docker build -t autoheal-ai:8.0 .
 docker run --rm -p 127.0.0.1:5050:5050 -e AUTOHEAL_PASSWORD -v autoheal-data:/data autoheal-ai:8.0
 ```
 
-The container requires a password; no password is embedded. The port mapping is loopback-only. Docker was not available for a container test in the authoring environment. A production deployment also requires TLS, a proper identity provider, rate limits, reliable collectors, retention, backups, real data evaluation, load/security testing and operational approval policies. Do not expose this lab directly to the public internet.
+The container requires a password; no password is embedded. The port mapping is loopback-only. Docker is unavailable in the local authoring environment; the remote CI container deployment acceptance passed. A production deployment also requires TLS, a proper identity provider, rate limits, reliable collectors, retention, backups, real data evaluation, load/security testing and operational approval policies. Do not expose this lab directly to the public internet.
 
 ## Project scope and limitations
 
 - Mock recovery changes isolated mock state. V6 also starts, probes, intentionally crashes and restarts only an AutoHeal-owned application child process. It never runs arbitrary shell commands, touches unrelated host processes or edits production software. The mock service probe is executed against that state, not a production service. Post-recovery telemetry is synthetic and labeled accordingly.
 - Repair planner selects deterministic allowlisted patches using ML-triggered incidents and probe evidence; not an unrestricted autonomous agent. Optional local LLM advice is informational only. Structured log pattern analysis is heuristic, not proven root-cause inference.
-- SQLite remains the validated local default. Optional PostgreSQL, MLflow and local LLM adapters are included; live PostgreSQL, MLflow and Ollama runtime validation remain pending. Data migration from SQLite, production OpenTelemetry connectors and multi-user RBAC require deployment infrastructure and separate validation.
+- SQLite remains the validated local default. Optional PostgreSQL, MLflow and local LLM adapters are included; PostgreSQL passed disposable remote deployment acceptance; MLflow and Ollama runtime validation remain pending. Data migration from SQLite, production OpenTelemetry connectors and multi-user RBAC require deployment infrastructure and separate validation.
 - Authentication uses three configurable HTTP Basic roles; no enterprise SSO, identity lifecycle or individual accounts. Cross-origin POST protection and security headers are baseline mitigations only.
 - Automated API and service-function tests pass. Browser-based end-to-end render verification has not been completed because the in-app browser could not reach localhost.
 
@@ -209,4 +209,8 @@ See `docs/TECHNICAL_REPORT.md` for a demonstration and verification checklist. N
 
 - GET /healthz is the liveness probe; GET /healthz?ready=1 additionally verifies a database connection and returns a generic 503 when unavailable. Docker and deployment acceptance use the readiness variant. It does not disclose connection details.
 - SQLite backup and restore-to-new-file: run `python backup_database.py autoheal.db backup.db`, then `python backup_database.py backup.db restored.db`. Use a private directory on a supported filesystem. The snapshot is checked for integrity and required tables before publication; existing paths are never overwritten. Restore into a fresh file; stop the app before switching its database settings. Encrypt and retain backups according to organizational policy.
-- The disposable CI stack now includes a PostgreSQL dump/restore drill with row-count comparison. Remote execution is pending. See [production readiness runbook](docs/PRODUCTION_READINESS.md) for the deployment gates and outstanding work.
+- The disposable CI stack includes a PostgreSQL dump/restore drill with row-count comparison. The first remote deployment acceptance job passed, including the restore drill; see evidence below. See [production readiness runbook](docs/PRODUCTION_READINESS.md) for the deployment gates and outstanding work.
+
+### Remote CI evidence
+
+The deployment-acceptance job in [first GitHub Actions run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51638415426) passed: PostgreSQL database, readiness, scoped authorization, controlled child-process recovery, idempotent ingestion, Prometheus scraping, Grafana dashboard and PostgreSQL dump/restore row-count comparison. The separate unit job exposed a PostgreSQL test URL encoding issue; the regression fix uses percent-encoded spaces for libpq. The final unit status is visible in the Actions history. These results validate a disposable CI stack, not production workloads or enterprise security compliance.
