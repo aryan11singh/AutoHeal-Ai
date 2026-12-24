@@ -256,3 +256,13 @@ Use an HTTPS Keycloak issuer reachable from the application container, a confide
     docker compose -f compose.yaml -f compose.tls.yaml -f compose.sso.yaml up --build
 
 The overlay reads AUTOHEAL_OIDC_ISSUER, AUTOHEAL_OIDC_CLIENT_ID, AUTOHEAL_OIDC_CLIENT_SECRET, AUTOHEAL_OIDC_CALLBACK and AUTOHEAL_SESSION_SECRET from the environment, never source. The CI job launches actual disposable Keycloak with an ephemeral realm, role accounts and TLS certificate, exercising browser sign-in and role denial. Keycloak start-dev is for disposable testing, not production; production needs a hardened persistent Keycloak deployment, proper certificate and DNS, MFA, provisioning, revocation and audit governance.
+
+## Advanced ML research pipeline (v13)
+
+The optional CPU training job implements four additional models and saves checkpoints and evaluation reports as the Actions artifact advanced-ml-models. Install requirements-advanced.txt plus PyTorch CPU from the official wheel index and run:
+
+    python advanced_ml.py --hdfs-logs /private/HDFS_100k.log_structured.csv --hdfs-labels /private/anomaly_label.csv
+
+The CI runner obtains the freely available research sample and block labels from [Loglizer HDFS](https://github.com/logpai/loglizer/tree/master/data/HDFS). Raw logs, block identifiers and addresses are not included in artifacts. It groups event IDs into disjoint block sessions, uses a training-only vocabulary, and trains a small BERT architecture from scratch on actual block-level anomaly labels. It is not a pretrained NLP model or a prediction of future failures. Reference: Wei Xu et al., Detecting Large-Scale System Problems by Mining Console Logs (SOSP 2009); Jieming Zhu et al., Loghub (ISSRE 2023).
+
+XGBoost predicts next-sample threshold crossings on synthetic telemetry; LSTM autoencoder learns normalized normal windows and calibrates a reconstruction threshold on separate normal samples; a two-layer graph neural network ranks the root node in a synthetic service dependency network. These three experiments are controlled benchmarks, not target-company performance. No model can authorize a repair. Code and data plumbing are present; the latest advanced-model-training job establishes actual training metrics and downloadable model artifacts.

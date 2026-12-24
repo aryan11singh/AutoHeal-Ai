@@ -11,3 +11,5 @@ monitoring/secrets/
 *.pem
 *.key
 *.crt
+
+advanced-artifacts/
