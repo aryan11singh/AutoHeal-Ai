@@ -8,6 +8,7 @@ import hashlib
 import re
 import os
 import math
+import subprocess
 
 import numpy as np
 import psutil
@@ -15,6 +16,7 @@ from flask import Flask, jsonify, request, send_from_directory, g, redirect
 from storage import Store
 from advisor import local_advisor
 from process_lab import ProcessLab
+from code_repair_lab import CodeRepairLab
 from measured_model import load_model as load_measured_model, predict as predict_measured
 from intelligence import WINDOW, forecast, forecast_model, log_triage
 from sandbox_service import initial_state, probe, repair_plan, execute_plan
@@ -117,6 +119,7 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
     store.initialize()
     database=store.connect
     process_lab=ProcessLab()
+    code_repair=CodeRepairLab()
     measured_model=load_measured_model()
     app.extensions['process_lab']=process_lab
     def measured_status(status):
@@ -175,6 +178,29 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         shifted=[key for key,z in zip(FEATURES,shift) if z>=3]
         rate=sum(r['anomaly'] for r in rows)/n
         return jsonify(observations=n,status='investigate' if shifted or rate>.1 else 'stable',shifted_features=shifted,anomaly_rate=round(rate,4),median_shift={k:round(float(v),2) for k,v in zip(FEATURES,shift)},note='Heuristic baseline shift; not ground-truth accuracy or proven model drift.')
+    @app.get('/api/advanced-models')
+    def advanced_models():
+        report_path=BASE/'models'/'advanced'/'advanced_model_report.json'
+        if not report_path.is_file():
+            return jsonify(error='Offline training report is not installed.'),503
+        return jsonify(scope='Offline benchmark only; not live inference or authorization',models=json.loads(report_path.read_text(encoding='utf-8')))
+    @app.get('/api/code-repair')
+    def code_repair_status():
+        return jsonify(code_repair.status())
+    @app.post('/api/code-repair/<action>')
+    def code_repair_action(action):
+        try:
+            if action=='start':
+                payload=request.get_json(silent=True)
+                if not isinstance(payload,dict) or not isinstance(payload.get('scenario'),str):
+                    return jsonify(error='Select a known repair fixture.'),400
+                return jsonify(code_repair.start(payload['scenario']))
+            return jsonify(code_repair.action(action))
+        except ValueError as error:
+            return jsonify(error=str(error)),409
+        except (OSError,RuntimeError,subprocess.SubprocessError):
+            app.logger.warning('Isolated code repair validation failed.')
+            return jsonify(error='Repair validation unavailable; original source retained.'),503
     @app.get('/api/process-lab')
     def process_status(): return jsonify(measured_status(process_lab.status(probe=True)))
     @app.get('/api/process-lab/model')

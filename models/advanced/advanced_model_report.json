@@ -1,0 +1,152 @@
+[
+  {
+    "model": "XGBoost",
+    "task": "next-sample threshold risk",
+    "source": "Independent synthetic trajectories",
+    "train": 2400,
+    "test": 600,
+    "precision": 0.9735,
+    "recall": 0.9671,
+    "f1": 0.9703,
+    "confusion_matrix": [
+      [
+        444,
+        4
+      ],
+      [
+        5,
+        147
+      ]
+    ]
+  },
+  {
+    "model": "LSTM sequence autoencoder",
+    "task": "reconstruction-based anomaly detection",
+    "source": "Synthetic normalized telemetry; independent normal calibration and held-out fault windows",
+    "train": 1000,
+    "calibration": 200,
+    "test": 400,
+    "threshold": 0.2132735550403595,
+    "precision": 0.9662,
+    "recall": 1.0,
+    "f1": 0.9828,
+    "confusion_matrix": [
+      [
+        193,
+        7
+      ],
+      [
+        0,
+        200
+      ]
+    ]
+  },
+  {
+    "model": "Two-layer graph message-passing neural network",
+    "task": "root node localization",
+    "source": "Synthetic service graph/fault propagation; fixed topology, not causal validation",
+    "services": [
+      "gateway",
+      "orders",
+      "payments",
+      "inventory",
+      "database"
+    ],
+    "edges": [
+      [
+        0,
+        1
+      ],
+      [
+        0,
+        2
+      ],
+      [
+        1,
+        3
+      ],
+      [
+        1,
+        4
+      ],
+      [
+        2,
+        4
+      ],
+      [
+        3,
+        4
+      ]
+    ],
+    "train": 1600,
+    "test": 400,
+    "accuracy": 0.9875,
+    "largest-local-latency-baseline": 0.825,
+    "confusion_matrix": [
+      [
+        72,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        1,
+        87,
+        0,
+        0,
+        0
+      ],
+      [
+        2,
+        0,
+        92,
+        0,
+        0
+      ],
+      [
+        0,
+        0,
+        0,
+        68,
+        0
+      ],
+      [
+        0,
+        1,
+        0,
+        1,
+        76
+      ]
+    ]
+  },
+  {
+    "model": "Small BERT sequence classifier trained from scratch",
+    "task": "HDFS labeled block-event anomaly classification; not text generation",
+    "source": "Loglizer HDFS_100k structured sample and HDFS_v1 anomaly labels",
+    "source_log_sha256": "0b18e7d3e0bd991d3fc5d1c8b6a2a172fa268fd533d93a06c8ffe90130f4f213",
+    "source_label_sha256": "78de297d3862e37295951484028c1749bee4e3f06c2d563242c9d1999ff1abb0",
+    "raw_lines": 104815,
+    "labeled_sessions": 7940,
+    "train": 5955,
+    "test": 1985,
+    "train_anomalies": 235,
+    "test_anomalies": 78,
+    "split": "Stratified disjoint block sessions (not chronological because sample block windows may be incomplete)",
+    "vocabulary_size": 19,
+    "limitations": "Small from-scratch transformer on event IDs, not pretrained language BERT; historical HDFS sample, not target-company or future-outage performance.",
+    "precision": 0.9737,
+    "recall": 0.4744,
+    "f1": 0.6379,
+    "confusion_matrix": [
+      [
+        1906,
+        1
+      ],
+      [
+        41,
+        37
+      ]
+    ]
+  }
+]

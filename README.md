@@ -266,3 +266,18 @@ The optional CPU training job implements four additional models and saves checkp
 The CI runner obtains the freely available research sample and block labels from [Loglizer HDFS](https://github.com/logpai/loglizer/tree/master/data/HDFS). Raw logs, block identifiers and addresses are not included in artifacts. It groups event IDs into disjoint block sessions, uses a training-only vocabulary, and trains a small BERT architecture from scratch on actual block-level anomaly labels. It is not a pretrained NLP model or a prediction of future failures. Reference: Wei Xu et al., Detecting Large-Scale System Problems by Mining Console Logs (SOSP 2009); Jieming Zhu et al., Loghub (ISSRE 2023).
 
 XGBoost predicts next-sample threshold crossings on synthetic telemetry; LSTM autoencoder learns normalized normal windows and calibrates a reconstruction threshold on separate normal samples; a two-layer graph neural network ranks the root node in a synthetic service dependency network. These three experiments are controlled benchmarks, not target-company performance. No model can authorize a repair. Code and data plumbing are present; the latest advanced-model-training job establishes actual training metrics and downloadable model artifacts.
+
+## Bounded source-code repair laboratory (v13)
+
+A new dashboard panel demonstrates actual source transformations on two developer-authored Python fixtures (division by zero and a null attribute error). It generates an AST guard and unified diff; tests run in a fresh isolated temporary fixture directory with a fixed subprocess and timeout. The original fixture must fail and the candidate must pass before human approval. A forced validation failure retains the old source; successful approved application replaces only the in-memory fixture source. No external code, arbitrary path, command or raw LLM output is accepted. The lab's state is ephemeral, in a single server worker. This is real source patch generation and verification within a bounded lab, not general autonomous LLM code repair or deployment to a real service.
+
+### Verified advanced model results
+
+| Model | Held-out size | Result | Data |
+|---|---:|---|---|
+| XGBoost | 600 | F1 0.9703 | Synthetic |
+| LSTM autoencoder | 400 | F1 0.9828 | Synthetic |
+| Graph neural network | 400 | Accuracy 0.9875 | Synthetic |
+| BERT | 1,985 | F1 0.6379; recall 0.4744 | Historical HDFS |
+
+The BERT evaluation used 104,815 historical log rows and 7,940 labeled block sessions; it missed 41 of 78 test anomalies, so it is not suitable as a sole production detector. The [training run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51643382308) provides reproducible evidence. The authenticated dashboard exposes the offline report; advanced research models are not part of live decision-making.
