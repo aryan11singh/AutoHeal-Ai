@@ -1,0 +1,8 @@
+services:
+  autoheal:
+    build:
+      context: .
+      args:
+        AUTOHEAL_ADVANCED: "1"
+    environment:
+      AUTOHEAL_ADVANCED_INFERENCE: "1"

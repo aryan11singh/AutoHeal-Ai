@@ -178,6 +178,23 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         shifted=[key for key,z in zip(FEATURES,shift) if z>=3]
         rate=sum(r['anomaly'] for r in rows)/n
         return jsonify(observations=n,status='investigate' if shifted or rate>.1 else 'stable',shifted_features=shifted,anomaly_rate=round(rate,4),median_shift={k:round(float(v),2) for k,v in zip(FEATURES,shift)},note='Heuristic baseline shift; not ground-truth accuracy or proven model drift.')
+    @app.get('/api/advanced-inference/status')
+    def advanced_inference_status():
+        return jsonify(enabled=os.environ.get('AUTOHEAL_ADVANCED_INFERENCE')=='1',models=['xgboost','lstm','gnn','bert'])
+    @app.get('/api/advanced-inference/<kind>/example')
+    def advanced_inference_example(kind):
+        from advanced_runtime import example
+        try: return jsonify(features=example(kind))
+        except ValueError: return jsonify(error='Unknown model.'),404
+    @app.post('/api/advanced-inference/<kind>')
+    def advanced_inference(kind):
+        if os.environ.get('AUTOHEAL_ADVANCED_INFERENCE')!='1': return jsonify(error='Advanced runtime is disabled.'),503
+        from advanced_runtime import predict
+        try: return jsonify(model=kind,**predict(kind,request.get_json(silent=True)),advisory_only=True)
+        except ValueError as e: return jsonify(error=str(e)),400
+        except Exception:
+            app.logger.warning('Advanced checkpoint inference failed.')
+            return jsonify(error='Advanced inference unavailable.'),503
     @app.get('/api/advanced-models')
     def advanced_models():
         report_path=BASE/'models'/'advanced'/'advanced_model_report.json'
@@ -235,7 +252,13 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
             data = request.get_json(silent=True)
             samples = data.get('samples') if isinstance(data,dict) else None
             if not isinstance(samples,list) or len(samples) != WINDOW: raise ValueError(f'Provide exactly {WINDOW} consecutive samples.')
-            return jsonify(forecast([validate_metrics(s) for s in samples]))
+            validated=[validate_metrics(s) for s in samples]
+            result=forecast(validated)
+            if os.environ.get('AUTOHEAL_ADVANCED_INFERENCE')=='1':
+                from advanced_runtime import predict
+                try: result['xgboost']=predict('xgboost',{'features':[[s[k] for k in FEATURES] for s in validated]})
+                except Exception: result['xgboost']={'status':'unavailable'}
+            return jsonify(result)
         except ValueError as e: return jsonify(error=str(e)),400
     @app.post('/api/logs')
     def log_route():
@@ -300,6 +323,39 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         with database() as db: lab=lab_for(db,ident)
         if lab is None: return jsonify(error='No automated repair plan for observations.'),404
         return jsonify(repair_plan(*lab))
+    @app.get('/api/assistant/status')
+    def assistant_status():
+        return jsonify(configured=advisor is not None, model=getattr(advisor,'model',None), mode='advisory-only', topics=['overview','incident','repair'])
+    @app.post('/api/assistant')
+    def assistant_route():
+        if advisor is None: return jsonify(error='Local LLM assistant is not configured.'),503
+        data=request.get_json(silent=True)
+        if not isinstance(data,dict) or set(data)-{'topic','incident_id'}: return jsonify(error='Select a supported assistant topic.'),400
+        topic=data.get('topic')
+        if topic=='overview':
+            with database() as db:
+                counts={r['status']:r['n'] for r in db.execute('SELECT status,count(*) n FROM incidents GROUP BY status')}
+                samples=[json.loads(r['payload']) for r in db.execute('SELECT payload FROM samples ORDER BY id DESC LIMIT 6')][::-1]
+            evidence={'topic':topic,'incident_counts':counts,'latest_numeric_samples':samples,'scope':'Mixed observation and simulation; do not infer causality.'}
+        elif topic=='incident':
+            ident=data.get('incident_id')
+            if type(ident) is not int or not 1<=ident<=2147483647: return jsonify(error='Provide a valid incident ID.'),400
+            with database() as db:
+                row=db.execute('SELECT * FROM incidents WHERE id=?',(ident,)).fetchone()
+                lab=lab_for(db,ident)
+            if row is None: return jsonify(error='Incident not found.'),404
+            evidence={'topic':topic,'sample':json.loads(row['sample']),'status':row['status'],'mode':row['mode'],'model_score':row['score'],'plan':repair_plan(*lab) if lab else None}
+        elif topic=='repair':
+            status=code_repair.status()
+            if status['state']=='idle': return jsonify(error='Generate a fixture repair first.'),409
+            evidence={'topic':topic,'scenario':status['scenario'],'state':status['state'],'diff':status['diff'],'baseline_tests':status['baseline_tests'],'candidate_tests':status['candidate_tests'],'scope':'Developer-owned fixture only; approval remains mandatory.'}
+        else: return jsonify(error='Select overview, incident or repair.'),400
+        try:
+            result=advisor(evidence)
+            if not isinstance(result,str) or not result.strip(): raise ValueError('Empty advice.')
+        except Exception:
+            return jsonify(error='Local LLM unavailable, busy or returned invalid output.'),502
+        return jsonify(advice=result[:3000],model=getattr(advisor,'model',None),topic=topic,source='Local LLM; untrusted advisory text only',requires_approval=True)
     @app.post('/api/incidents/<int:ident>/advice')
     def advice_route(ident):
         if advisor is None: return jsonify(error='Optional local LLM advisor is not configured.'),503

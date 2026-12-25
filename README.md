@@ -281,3 +281,22 @@ A new dashboard panel demonstrates actual source transformations on two develope
 | BERT | 1,985 | F1 0.6379; recall 0.4744 | Historical HDFS |
 
 The BERT evaluation used 104,815 historical log rows and 7,940 labeled block sessions; it missed 41 of 78 test anomalies, so it is not suitable as a sole production detector. The [training run](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51643382308) provides reproducible evidence. The authenticated dashboard exposes the offline report; advanced research models are not part of live decision-making.
+
+
+## v14 local AI assistant and checkpoint inference
+
+Free, self-hosted Ollama integration: configure the normal Compose database and role credentials, then:
+
+    docker compose -f compose.yaml -f compose.llm.yaml up -d ollama postgres
+    docker compose -f compose.yaml -f compose.llm.yaml exec ollama ollama pull qwen2.5:0.5b-instruct
+    docker compose -f compose.yaml -f compose.llm.yaml up --build -d
+
+The dashboard assistant offers overview, incident and source-patch explanation. It sends bounded numeric observations and allowlisted fixture details to the private model, never raw log messages, and has no tools or state-changing privileges. Treat all text as untrusted suggestions. Model is optional; disabled or unavailable requests fail closed. The CPU-friendly Qwen model is downloaded separately, not bundled. The staging overlay uses the official Ollama image; pin a reviewed digest and model version for deployment. References: https://docs.ollama.com/docker and https://ollama.com/library/qwen2.5.
+
+Enable actual advanced checkpoint inference:
+
+    docker compose -f compose.yaml -f compose.advanced.yaml up --build -d
+
+The four checkpoints are verified against SHA-256 manifest before loading. The XGBoost score is also returned by the existing forecast API when enabled. The model workbench supports explicit raw six-sample XGBoost metrics, normalized LSTM windows, fixed-topology normalized GNN features, and structured HDFS event IDs. Results are advisory-only. Synthetic training does not establish production accuracy, and BERT remains limited by recall. No optional ML or LLM result can approve a recovery.
+
+The Flask backend and existing browser UI remain the validated application; a native FastAPI/React migration, general-purpose safe code repair and target-environment validation are distinct future work.
