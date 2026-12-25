@@ -1,4 +1,4 @@
-# AutoHeal AI v8 — Industry-Oriented AIOps Portfolio Project
+# AutoHeal AI v8 â€” Industry-Oriented AIOps Portfolio Project
 
 AutoHeal AI detects anomalous application telemetry, forecasts next-sample failure risk, triages structured logs, and demonstrates a controlled self-healing loop against an isolated mock application. It is a complete **local portfolio release**, not a validated production service.
 
@@ -300,3 +300,7 @@ Enable actual advanced checkpoint inference:
 The four checkpoints are verified against SHA-256 manifest before loading. The XGBoost score is also returned by the existing forecast API when enabled. The model workbench supports explicit raw six-sample XGBoost metrics, normalized LSTM windows, fixed-topology normalized GNN features, and structured HDFS event IDs. Results are advisory-only. Synthetic training does not establish production accuracy, and BERT remains limited by recall. No optional ML or LLM result can approve a recovery.
 
 The Flask backend and existing browser UI remain the validated application; a native FastAPI/React migration, general-purpose safe code repair and target-environment validation are distinct future work.
+
+### Recall-oriented HDFS candidate experiment
+
+The optional experiment in bert_recall_experiment.py keeps the original outer holdout separate, splits the original training partition into train and validation, tunes epoch and anomaly threshold only on validation with a precision floor, then evaluates the held-out test data once. Candidate weights and metrics are uploaded separately, and do not replace the published baseline automatically.

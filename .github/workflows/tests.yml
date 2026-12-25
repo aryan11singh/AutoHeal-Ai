@@ -193,6 +193,14 @@ jobs:
           curl --fail --location --retry 3 --max-time 150 https://raw.githubusercontent.com/logpai/loglizer/master/data/HDFS/anomaly_label.csv -o "$RUNNER_TEMP/hdfs-labels.csv"
       - name: Train and evaluate XGBoost, LSTM, GNN and HDFS BERT
         run: python advanced_ml.py --hdfs-logs "$RUNNER_TEMP/hdfs.csv" --hdfs-labels "$RUNNER_TEMP/hdfs-labels.csv" --output advanced-artifacts
+      - name: Evaluate recall-oriented BERT candidate using validation-only threshold selection
+        run: python bert_recall_experiment.py --hdfs-logs "$RUNNER_TEMP/hdfs.csv" --hdfs-labels "$RUNNER_TEMP/hdfs-labels.csv" --output bert-recall-artifacts
+      - name: Upload recall candidate and report
+        uses: actions/upload-artifact@v4
+        with:
+          name: bert-recall-candidate
+          path: bert-recall-artifacts/
+          retention-days: 90
       - name: Upload models and evaluation, never raw logs
         uses: actions/upload-artifact@v4
         with:

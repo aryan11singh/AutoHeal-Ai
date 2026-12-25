@@ -13,3 +13,5 @@ monitoring/secrets/
 *.crt
 
 advanced-artifacts/
+
+bert-recall-artifacts/
