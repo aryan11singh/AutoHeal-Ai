@@ -30,6 +30,8 @@ jobs:
   deployment-acceptance:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    env:
+      COMPOSE_PROJECT_NAME: autoheal-ci-${{ github.run_id }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -54,17 +56,15 @@ jobs:
         run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.monitoring.yaml up --build -d
       - name: Authenticated deployment acceptance
         run: python deployment_check.py --database PostgreSQL --monitoring
-      - name: PostgreSQL backup and restore drill (disposable CI database)
-        shell: bash
-        run: |
-          set -euo pipefail
-          docker compose exec -T postgres pg_dump -U autoheal -d autoheal -Fc > "$RUNNER_TEMP/autoheal.dump"
-          docker compose exec -T postgres createdb -U autoheal autoheal_restore_ci
-          docker compose exec -T postgres pg_restore -U autoheal -d autoheal_restore_ci --exit-on-error < "$RUNNER_TEMP/autoheal.dump"
-          query='SELECT (SELECT count(*) FROM process_events), (SELECT count(*) FROM log_batches), (SELECT count(*) FROM ingestion_keys)'
-          original=$(docker compose exec -T postgres psql -U autoheal -d autoheal -Atc "$query")
-          restored=$(docker compose exec -T postgres psql -U autoheal -d autoheal_restore_ci -Atc "$query")
-          test -n "$original" && test "$original" = "$restored"
+      - name: Database restore, outage recovery and bounded load drill
+        run: python staging_reliability.py
+      - name: Upload reliability measurements (no database contents)
+        uses: actions/upload-artifact@v4
+        with:
+          name: staging-reliability-report
+          path: ${{ runner.temp }}/autoheal-reliability.json
+          if-no-files-found: error
+          retention-days: 30
       - name: Container status
         if: always()
         run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.monitoring.yaml ps
