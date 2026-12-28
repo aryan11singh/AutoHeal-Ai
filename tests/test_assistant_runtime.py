@@ -46,6 +46,37 @@ class AssistantTests(unittest.TestCase):
             self.assertNotIn('tools',json.loads(req.data))
             body.read.return_value=b'{"done":false,"message":{"content":"partial"}}'
             with self.assertRaises(ValueError):a({})
+    def test_structured_repair_intent(self):
+        from code_repair_lab import FIXTURES, candidate_for, CodeRepairLab
+        a=local_advisor('qwen2.5:0.5b-instruct')
+        with patch('advisor.build_opener') as opener:
+            body=opener.return_value.open.return_value.__enter__.return_value
+            def respond(data):
+                body.read.return_value=json.dumps({'done':True,'message':{'content':json.dumps(data)}}).encode()
+            for name,guard in [('empty-average','empty-input'),('null-name','missing-value')]:
+                respond({'guard':guard})
+                self.assertEqual(a.propose(FIXTURES[name]),candidate_for(name))
+            respond({'guard':'missing-value'})
+            with self.assertRaises(ValueError):CodeRepairLab().start('empty-average',proposed_source=a.propose(FIXTURES['empty-average']))
+            respond({'guard':'empty-input','source':'import os'})
+            with self.assertRaises(ValueError):a.propose(FIXTURES['empty-average'])
+            respond({'guard':'arbitrary-command'})
+            with self.assertRaises(ValueError):a.propose(FIXTURES['empty-average'])
+    def test_llm_patch_strict_policy_and_approval(self):
+        from code_repair_lab import candidate_for
+        def advisor(_):return 'Advice'
+        advisor.propose=lambda _: 'import os'
+        with tempfile.TemporaryDirectory() as d:
+            c=create_app(Path(d)/'db',advisor=advisor).test_client()
+            self.assertEqual(c.post('/api/code-repair/llm-start',json={'scenario':'empty-average'}).status_code,422)
+            self.assertEqual(c.get('/api/code-repair').json['state'],'idle')
+            advisor.propose=lambda _: candidate_for('empty-average')
+            r=c.post('/api/code-repair/llm-start',json={'scenario':'empty-average'})
+            self.assertEqual(r.status_code,200)
+            self.assertEqual(r.json['proposal_source'],'local-llm-validated')
+            self.assertEqual(c.post('/api/code-repair/apply').status_code,409)
+            self.assertEqual(c.post('/api/code-repair/approve').status_code,200)
+            self.assertEqual(c.post('/api/code-repair/apply').json['state'],'recovered')
     def test_disabled_and_failed_assistant(self):
         with tempfile.TemporaryDirectory() as d:
             path=Path(d)/'db'

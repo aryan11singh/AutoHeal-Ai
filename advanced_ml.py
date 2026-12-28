@@ -184,7 +184,7 @@ def gnn_benchmark(out):
 def bert_benchmark(out,logs,labels):
     import torch
     from torch import nn
-    from transformers import BertConfig,BertForSequenceClassification
+    from local_bert import BertConfig,BertForSequenceClassification
     torch.manual_seed(SEED)
     sequences,y,line_count=hdfs_sessions(logs,labels)
     tr,te=train_test_split(np.arange(len(y)),test_size=.25,stratify=y,random_state=SEED)

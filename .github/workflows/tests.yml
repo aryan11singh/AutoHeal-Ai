@@ -24,7 +24,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt -r requirements-postgres.txt
+      - run: python -m pip install -r requirements.txt -r requirements-postgres.txt -r requirements-asgi.txt
       - run: python -m unittest discover -s tests -v
       - run: node --check static/app.js
   deployment-acceptance:
@@ -51,7 +51,7 @@ jobs:
           chmod 444 "$secret_file"
           printf 'PROMETHEUS_VIEWER_PASSWORD_FILE=%s\n' "$secret_file" >> "$GITHUB_ENV"
       - name: Build and start PostgreSQL, AutoHeal, Prometheus, Grafana
-        run: docker compose -f compose.yaml -f compose.monitoring.yaml up --build -d
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.monitoring.yaml up --build -d
       - name: Authenticated deployment acceptance
         run: python deployment_check.py --database PostgreSQL --monitoring
       - name: PostgreSQL backup and restore drill (disposable CI database)
@@ -67,10 +67,10 @@ jobs:
           test -n "$original" && test "$original" = "$restored"
       - name: Container status
         if: always()
-        run: docker compose -f compose.yaml -f compose.monitoring.yaml ps
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.monitoring.yaml ps
       - name: Stop disposable acceptance stack
         if: always()
-        run: docker compose -f compose.yaml -f compose.monitoring.yaml down --volumes
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.monitoring.yaml down --volumes
 
   browser-acceptance:
     runs-on: ubuntu-latest
@@ -80,9 +80,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements.txt -r requirements-browser.txt
+      - run: python -m pip install -r requirements.txt -r requirements-browser.txt -r requirements-asgi.txt
       - run: python -m playwright install --with-deps chromium
       - run: python browser_acceptance.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci && npm run build && npm audit
+        working-directory: frontend
+      - run: python react_acceptance.py
+      - run: python native_load_acceptance.py
   dependency-security:
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -92,7 +101,7 @@ jobs:
         with:
           python-version: '3.12'
       - run: python -m pip install pip-audit
-      - run: python -m pip_audit -r requirements-deploy.txt --progress-spinner off
+      - run: python -m pip_audit -r requirements-deploy.txt -r requirements-asgi.txt -r requirements-advanced.txt --progress-spinner off
 
   tls-security-acceptance:
     runs-on: ubuntu-latest
@@ -119,16 +128,16 @@ jobs:
           chmod 600 "$key"
           printf 'AUTOHEAL_TLS_CERT_FILE=%s\nAUTOHEAL_TLS_KEY_FILE=%s\n' "$cert" "$key" >> "$GITHUB_ENV"
       - name: Start isolated HTTPS stack
-        run: docker compose -f compose.yaml -f compose.tls.yaml up --build -d
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.tls.yaml up --build -d
       - name: Ensure backend port is not published
         run: |
-          container=$(docker compose -f compose.yaml -f compose.tls.yaml ps -q autoheal)
+          container=$(docker compose -f compose.yaml -f compose.asgi.yaml -f compose.tls.yaml ps -q autoheal)
           docker inspect --format '{{json .HostConfig.PortBindings}}' "$container" | python -c 'import json,sys; data=json.load(sys.stdin); assert not any((data or {}).values()), data'
       - name: Verified TLS, security and bounded load acceptance
         run: python tls_acceptance.py
       - name: Stop disposable TLS stack
         if: always()
-        run: docker compose -f compose.yaml -f compose.tls.yaml down --volumes
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.tls.yaml down --volumes
 
   keycloak-sso-acceptance:
     runs-on: ubuntu-latest
@@ -138,7 +147,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - run: python -m pip install -r requirements-deploy.txt -r requirements-browser.txt
+      - run: python -m pip install -r requirements-deploy.txt -r requirements-browser.txt -r requirements-asgi.txt
       - run: python -m playwright install --with-deps chromium
       - name: Generate ephemeral Keycloak credentials and certificate
         shell: bash
@@ -165,6 +174,10 @@ jobs:
             quay.io/keycloak/keycloak:26.8.4 start-dev --import-realm --hostname=https://127.0.0.1:9443 --https-certificate-file=/opt/keycloak/conf/staging.crt --https-certificate-key-file=/opt/keycloak/conf/staging.key
       - name: Actual browser OIDC role acceptance
         run: python sso_acceptance.py
+      - name: Native FastAPI actual browser OIDC acceptance
+        env:
+          AUTOHEAL_NATIVE_SSO: "1"
+        run: python sso_acceptance.py
       - name: Stop disposable Keycloak
         if: always()
         run: docker stop autoheal-keycloak || true
@@ -179,12 +192,15 @@ jobs:
           python-version: '3.12'
       - name: Install CPU experiment dependencies
         run: |
-          python -m pip install -r requirements.txt -r requirements-advanced.txt
+          python -m pip install -r requirements.txt -r requirements-advanced.txt -r requirements-asgi.txt
           python -m pip install 'torch>=2.6,<3' --index-url https://download.pytorch.org/whl/cpu
       - name: Verify actual committed model inference through HTTP routes
         env:
           AUTOHEAL_TEST_ADVANCED: "1"
-        run: python -m unittest discover -s tests -p test_assistant_runtime.py -v
+        run: |
+          python -m unittest discover -s tests -p test_assistant_runtime.py -v
+          python -m unittest discover -s tests -p test_temporal_runtime.py -v
+          python -m unittest discover -s tests -p test_local_bert.py -v
       - name: Fetch public research HDFS sample and ground-truth labels
         shell: bash
         run: |
@@ -225,19 +241,19 @@ jobs:
           done
           printf 'AUTOHEAL_DATABASE_URL=postgresql://autoheal:%s@postgres:5432/autoheal\n' "$POSTGRES_PASSWORD" >> "$GITHUB_ENV"
       - name: Start private Ollama and database
-        run: docker compose -f compose.yaml -f compose.llm.yaml up -d ollama postgres
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml up -d ollama postgres
       - name: Download actual small instruction model
         run: |
           for attempt in 1 2 3; do
-            if docker compose -f compose.yaml -f compose.llm.yaml exec -T ollama ollama pull qwen2.5:0.5b-instruct; then break; fi
+            if docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml exec -T ollama ollama pull qwen2.5:0.5b-instruct; then break; fi
             test "$attempt" -lt 3 || exit 1
             sleep 5
           done
-          docker compose -f compose.yaml -f compose.llm.yaml exec -T ollama ollama list
+          docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml exec -T ollama ollama list
       - name: Build and launch AutoHeal
-        run: docker compose -f compose.yaml -f compose.llm.yaml up --build -d autoheal
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml up --build -d autoheal
       - name: Verify actual model response through authenticated app
         run: python assistant_acceptance.py
       - name: Tear down disposable stack
         if: always()
-        run: docker compose -f compose.yaml -f compose.llm.yaml down --volumes
+        run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml down --volumes

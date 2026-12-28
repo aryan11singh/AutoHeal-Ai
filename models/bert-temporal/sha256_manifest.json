@@ -1,0 +1,6 @@
+{
+  "temporal_report.json": "4592f36438fd85af321cf585c4d0d48dd07f2b6bb80166991bfef04a5411e1c6",
+  "vocab.json": "5ea5eb5a96de1caee49e5d7d8eb3566e59c83b5c45bc34d9fed85df899cf004b",
+  "candidate/config.json": "5e57ca70cce3560eb026a460c0652c3dfd180d88e73ee89fa923cf3204979507",
+  "candidate/model.safetensors": "60b4b2c1437a9999d60ce95e4062c730039d8e89a36458ebd6d8b8465254d046"
+}

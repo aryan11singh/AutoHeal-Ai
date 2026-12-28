@@ -1,0 +1,49 @@
+{
+  "model": "Temporal HDFS BERT candidate",
+  "source_rows": 104815,
+  "train": 4764,
+  "validation": 1191,
+  "test": 1985,
+  "epoch": 12,
+  "threshold": 0.98,
+  "selection": "Validation F2 with precision >= .60; original outer test indices held out",
+  "features": "Event IDs alternating with bucketed relative inter-event gaps; no raw messages, absolute timestamps or identifiers",
+  "validation_metrics": {
+    "precision": 0.8846,
+    "recall": 0.4894,
+    "f1": 0.6301,
+    "confusion_matrix": [
+      [
+        1141,
+        3
+      ],
+      [
+        24,
+        23
+      ]
+    ]
+  },
+  "test_metrics": {
+    "precision": 0.8302,
+    "recall": 0.5641,
+    "f1": 0.6718,
+    "confusion_matrix": [
+      [
+        1898,
+        9
+      ],
+      [
+        34,
+        44
+      ]
+    ]
+  },
+  "baseline_v13": {
+    "precision": 0.9737,
+    "recall": 0.4744,
+    "f1": 0.6379
+  },
+  "source_log_sha256": "0b18e7d3e0bd991d3fc5d1c8b6a2a172fa268fd533d93a06c8ffe90130f4f213",
+  "source_label_sha256": "78de297d3862e37295951484028c1749bee4e3f06c2d563242c9d1999ff1abb0",
+  "risk": "Research-only; temporal data and session truncation may not generalize."
+}

@@ -10,7 +10,7 @@ from advanced_ml import NODES, build_lstm, build_gnn, encode_events, telemetry_w
 from intelligence import KEYS, MAXIMUM, WINDOW, trajectories
 
 ROOT=Path(__file__).resolve().parent/'models'/'advanced'
-KINDS=('xgboost','lstm','gnn','bert')
+KINDS=('xgboost','lstm','gnn','bert','bert-temporal')
 
 def verify(root):
     expected=json.loads((root/'sha256_manifest.json').read_text(encoding='utf-8'))
@@ -45,7 +45,7 @@ def load(kind,root=ROOT):
         model.eval()
         return model,reports[1]['threshold'] if kind=='lstm' else None
     if kind=='bert':
-        from transformers import BertForSequenceClassification
+        from local_bert import BertForSequenceClassification
         model=BertForSequenceClassification.from_pretrained(root/'hdfs_event_bert',local_files_only=True,use_safetensors=True)
         model.eval()
         return model,json.loads((root/'hdfs_event_vocab.json').read_text(encoding='utf-8'))
@@ -55,6 +55,9 @@ def predict(kind,payload,root=ROOT):
     if kind not in KINDS or not isinstance(payload,dict) or set(payload)!={'features'}:
         raise ValueError('Choose a supported model and provide features only.')
     value=payload['features']
+    if kind=='bert-temporal':
+        from temporal_runtime import predict as predict_temporal
+        return predict_temporal(value)
     if kind=='xgboost':
         x=matrix(value,WINDOW,4,0,MAXIMUM)
         model,_=load(kind,root)
@@ -79,6 +82,9 @@ def predict(kind,payload,root=ROOT):
         return {'score':score,'flag':score>=.5,'unknown_events':sum(v not in extra for v in value),'scope':'Historical HDFS block-event classifier; limited recall; not a sole detector.'}
 
 def example(kind):
+    if kind=='bert-temporal':
+        from temporal_runtime import example as temporal_example
+        return temporal_example()
     if kind=='xgboost': return trajectories(13,2)[0][1].reshape(6,4).tolist()
     if kind=='lstm': return telemetry_windows(13,1,True)[0].tolist()
     if kind=='gnn': return graph_dataset(13,1)[0][0].tolist()

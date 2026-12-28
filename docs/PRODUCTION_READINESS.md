@@ -62,3 +62,15 @@ The deployment-acceptance job in https://github.com/aryan11singh/AutoHeal-Ai/act
 ## Browser and dependency assurance
 
 The follow-up remote run (51638827658) confirmed 32/32 tests and both deployment jobs. v11 adds automated Chromium dashboard acceptance and a Python deployment dependency vulnerability gate. These are separate evidence from independent security review, browser accessibility testing, container OS scans, SSO and real production acceptance.
+
+## v15 local validation boundary
+
+The native FastAPI application and React build have been verified locally, including role-restricted signed-session tests, browser recovery workflow, and the temporal HDFS checkpoint. The local Windows runtime uses CPU-only PyTorch and an isolated Ollama model. Native container/Keycloak/PostgreSQL staging must still pass on the authorized disposable environment; a local SQLite test cannot substitute for those checks. A signed-session unit test is not an actual IdP exchange. Independent security review, a production target, authorized telemetry and organizational change control remain required.
+
+## Additional native API security hardening
+
+- Native FastAPI rejects duplicate JSON keys, nonfinite numbers, malformed or non-object JSON, invalid Unicode and nesting beyond 32 levels. Nonempty API request bodies must be uncompressed JSON; invalid or ambiguous Content-Length is refused. Existing 64 KiB limit is retained.
+- Failed Basic authentication: ten attempts per direct peer within fifteen minutes, then temporarily reject credential attempts with 429/Retry-After. OIDC login/callback: twenty requests per minute per direct peer. Expensive inference/advice/LLM repair/forecast POSTs: thirty requests per minute per direct peer. Other authenticated reads and health checks remain available.
+- Fixed windows and bounded in-memory tables are intentionally scoped to the single native worker. Behind the isolated reverse proxy, the peer is shared: this is an aggregate safety cap, not individual-account throttling. Deploy an authorized gateway/shared rate limiter and Keycloak brute-force policies for multi-user/multi-instance production. Never trust client-supplied forwarded identity headers.
+- HTTPS responses have HSTS, explicit Permissions-Policy and cross-domain policy denial; authentication and API responses are non-cacheable. The TLS edge emits the authoritative HSTS header.
+- The classic Flask deployment remains a compatibility fallback; these additional middleware protections apply to native ASGI. The rate-limit counters reset on process restart. No real infrastructure or customer data is accessed.

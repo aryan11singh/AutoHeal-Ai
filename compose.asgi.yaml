@@ -1,0 +1,5 @@
+services:
+  autoheal:
+    build:
+      context: .
+      dockerfile: Dockerfile.asgi

@@ -15,7 +15,7 @@ from advanced_ml import SEED, hdfs_sessions, encode_events, binary_metrics
 def train(logs,labels,out):
     import torch
     from torch import nn
-    from transformers import BertConfig,BertForSequenceClassification
+    from local_bert import BertConfig,BertForSequenceClassification
     torch.set_num_threads(2);torch.manual_seed(SEED)
     sequences,y,lines=hdfs_sessions(logs,labels)
     outer,holdout=train_test_split(np.arange(len(y)),test_size=.25,stratify=y,random_state=SEED)

@@ -1,4 +1,5 @@
 .env
+.env.*
 *.db
 *.db-*
 __pycache__/
@@ -15,3 +16,12 @@ monitoring/secrets/
 advanced-artifacts/
 
 bert-recall-artifacts/
+
+.local-runtime/
+frontend/node_modules/
+static/react/
+
+.venv-asgi/
+
+# Personal preparation is not part of the public repository
+docs/INTERVIEW_GUIDE.md
