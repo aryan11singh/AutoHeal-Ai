@@ -26,6 +26,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import FileResponse, JSONResponse, RedirectResponse, Response
 from starlette.staticfiles import StaticFiles
 from app import BASE, register_operations
+from security_controls import WindowLimiter, strict_json
 
 MAX_BODY=65536
 CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
@@ -84,9 +85,11 @@ class NativeRouter:
                         if len(body)+len(chunk)>MAX_BODY:return JSONResponse({'error':'Request exceeds 64 KiB.'},status_code=413)
                         body.extend(chunk)
                     content_type=request.headers.get('content-type','').split(';',1)[0].lower()
-                    if content_type=='application/json' or content_type.endswith('+json'):
-                        try:payload=json.loads(body)
-                        except (ValueError,UnicodeError,RecursionError):pass
+                    if body:
+                        if request.headers.get('content-encoding','identity').lower()!='identity' or not (content_type=='application/json' or (content_type.startswith('application/') and content_type.endswith('+json'))):
+                            return JSONResponse({'error':'Use uncompressed application/json.'},status_code=415)
+                        try:payload=strict_json(body)
+                        except (ValueError,UnicodeError,RecursionError):return JSONResponse({'error':'Invalid JSON object.'},status_code=400)
                 token=_context.set((request,payload))
                 try:return normalize(await run_in_threadpool(handler,**path_params))
                 finally:_context.reset(token)
@@ -163,12 +166,21 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
         process=app.state.operations.extensions.get('process_lab')
         if process:await run_in_threadpool(process.close)
     app=FastAPI(title='AutoHeal AI API',version='15.0.0',docs_url=None,redoc_url=None,lifespan=lifespan)
+    failed_auth=WindowLimiter(10,900)
+    auth_flow=WindowLimiter(20,60)
+    expensive=WindowLimiter(30,60)
+    def limited(wait):return JSONResponse({'error':'Too many requests. Retry later.'},status_code=429,headers={'Retry-After':str(wait),'Cache-Control':'no-store'})
     @app.middleware('http')
     async def protect(request,call_next):
         path=request.url.path
         role='operator' if not passwords and not oidc_config else 'anonymous'
         error=None
         auth_paths={'/auth/login','/auth/callback','/auth/logout','/auth/signed-out'}
+        # Direct ASGI peer only; never accept client-provided forwarding headers as identity.
+        peer=request.client.host if request.client else 'unknown'
+        if oidc_config and path in ('/auth/login','/auth/callback'):
+            wait=auth_flow.hit(peer)
+            if wait is not None:error=limited(wait)
         if path!='/healthz' and not (oidc_config and path in auth_paths):
             if passwords or oidc_config:
                 username=None;password=''
@@ -178,8 +190,12 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                         username,password=base64.b64decode(data,validate=True).decode('utf-8').split(':',1)
                 except (ValueError,UnicodeError,binascii.Error):username=None
                 expected=passwords.get(username)
-                valid=bool(expected and hmac.compare_digest(password.encode(),expected.encode()))
-                if oidc_config:
+                has_auth='authorization' in request.headers
+                wait=failed_auth.blocked(peer) if has_auth else None
+                valid=bool(wait is None and expected and hmac.compare_digest(password.encode(),expected.encode()))
+                if has_auth and not valid and wait is None:failed_auth.hit(peer)
+                if wait is not None and not (oidc_config and session_role(request)):error=limited(wait)
+                elif oidc_config:
                     role=session_role(request) or ('collector' if valid and username=='collector' else 'anonymous')
                     if role=='anonymous':error=RedirectResponse('/auth/login',status_code=302) if path in ('/','/react/','/classic/') else JSONResponse({'error':'Keycloak sign-in required.'},status_code=401)
                     if error is None and request.method=='POST' and role in ('operator','viewer') and request.headers.get('origin')!=str(request.base_url).rstrip('/'):
@@ -193,12 +209,18 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                 error=JSONResponse({'error':'Cross-origin write blocked.'},status_code=403)
         request.state.role=role
         if error is None and request.method=='POST':
-            try:
-                if int(request.headers.get('content-length','0'))>MAX_BODY:error=JSONResponse({'error':'Request exceeds 64 KiB.'},status_code=413)
-            except ValueError:error=JSONResponse({'error':'Invalid content length.'},status_code=400)
+            lengths=request.headers.getlist('content-length')
+            if len(lengths)>1 or (lengths and not re.fullmatch(r'[0-9]{1,20}',lengths[0])):error=JSONResponse({'error':'Invalid content length.'},status_code=400)
+            elif lengths and int(lengths[0])>MAX_BODY:error=JSONResponse({'error':'Request exceeds 64 KiB.'},status_code=413)
+            if error is None and (path in ('/api/assistant','/api/code-repair/llm-start','/api/forecast') or path.startswith('/api/advanced-inference/')):
+                wait=expensive.hit(peer)
+                if wait is not None:error=limited(wait)
         response=error if error is not None else await call_next(request)
         response.headers.update({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':CSP})
-        if path.startswith('/api/') or operator_password or oidc_config:response.headers['Cache-Control']='no-store'
+        response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
+        response.headers['X-Permitted-Cross-Domain-Policies']='none'
+        if request.url.scheme=='https':response.headers['Strict-Transport-Security']='max-age=86400'
+        if path.startswith('/api/') or path.startswith('/auth/') or operator_password or oidc_config:response.headers['Cache-Control']='no-store'
         return response
     if oidc_config:
         configure_native_oidc(app,oidc_config)

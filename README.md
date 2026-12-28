@@ -338,3 +338,7 @@ The separately versioned checkpoint uses structured event IDs and relative inter
 ### BERT dependency hardening
 
 The release security audit flagged the former Transformers 4.x dependency. The fixed AutoHeal event-classifier architecture now runs using a bounded local PyTorch encoder and strictly loaded safetensors. No hub access or generic model loader is used. The original trained checkpoints and published historical metrics are preserved; regression tests compare both checkpoint logits to frozen reference outputs, and exercise training and checkpoint save/reload. Newly trained research artifacts are separate experiments.
+
+### Native security hardening
+
+The FastAPI transport additionally rejects ambiguous or malformed JSON, limits repeated failed credentials and expensive POST operations, and applies HTTPS/HSTS and Permissions-Policy headers. This is bounded single-worker protection, not a shared multi-node limiter; see `docs/PRODUCTION_READINESS.md` for rate windows and production gateway requirements.
