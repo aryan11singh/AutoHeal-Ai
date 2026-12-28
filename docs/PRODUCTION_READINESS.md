@@ -62,3 +62,7 @@ The deployment-acceptance job in https://github.com/aryan11singh/AutoHeal-Ai/act
 ## Browser and dependency assurance
 
 The follow-up remote run (51638827658) confirmed 32/32 tests and both deployment jobs. v11 adds automated Chromium dashboard acceptance and a Python deployment dependency vulnerability gate. These are separate evidence from independent security review, browser accessibility testing, container OS scans, SSO and real production acceptance.
+
+## v15 local validation boundary
+
+The native FastAPI application and React build have been verified locally, including role-restricted signed-session tests, browser recovery workflow, and the temporal HDFS checkpoint. The local Windows runtime uses CPU-only PyTorch and an isolated Ollama model. Native container/Keycloak/PostgreSQL staging must still pass on the authorized disposable environment; a local SQLite test cannot substitute for those checks. A signed-session unit test is not an actual IdP exchange. Independent security review, a production target, authorized telemetry and organizational change control remain required.

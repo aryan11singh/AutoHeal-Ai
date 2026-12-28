@@ -16,7 +16,7 @@ from flask import Flask, jsonify, request, send_from_directory, g, redirect
 from storage import Store
 from advisor import local_advisor
 from process_lab import ProcessLab
-from code_repair_lab import CodeRepairLab
+from code_repair_lab import CodeRepairLab, FIXTURES
 from measured_model import load_model as load_measured_model, predict as predict_measured
 from intelligence import WINDOW, forecast, forecast_model, log_triage
 from sandbox_service import initial_state, probe, repair_plan, execute_plan
@@ -114,6 +114,12 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         return response
     @app.errorhandler(413)
     def too_large(_): return jsonify(error='Request exceeds 64 KiB.'), 413
+    register_operations(app, request, g, jsonify, send_from_directory, db_path, operator_password, database_url, advisor, passwords, oidc_config)
+    return app
+
+
+def register_operations(app, request, g, jsonify, send_from_directory, db_path, operator_password, database_url, advisor, passwords, oidc_config):
+    """Register one set of domain operations on Flask or the native ASGI router."""
     model, report = trained_model()
     store=Store(db_path,database_url)
     store.initialize()
@@ -159,6 +165,10 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         return jsonify(status='ready')
     @app.get('/')
     def index(): return send_from_directory(app.static_folder,'index.html')
+    @app.get('/react/')
+    def react_index():
+        if not (BASE/'static'/'react'/'index.html').is_file():return jsonify(error='React build is not installed; run npm run build under frontend.'),503
+        return send_from_directory(str(BASE/'static'/'react'),'index.html')
     @app.get('/api/overview')
     def overview():
         with database() as db:
@@ -180,7 +190,8 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         return jsonify(observations=n,status='investigate' if shifted or rate>.1 else 'stable',shifted_features=shifted,anomaly_rate=round(rate,4),median_shift={k:round(float(v),2) for k,v in zip(FEATURES,shift)},note='Heuristic baseline shift; not ground-truth accuracy or proven model drift.')
     @app.get('/api/advanced-inference/status')
     def advanced_inference_status():
-        return jsonify(enabled=os.environ.get('AUTOHEAL_ADVANCED_INFERENCE')=='1',models=['xgboost','lstm','gnn','bert'])
+        from advanced_runtime import KINDS
+        return jsonify(enabled=os.environ.get('AUTOHEAL_ADVANCED_INFERENCE')=='1',models=list(KINDS))
     @app.get('/api/advanced-inference/<kind>/example')
     def advanced_inference_example(kind):
         from advanced_runtime import example
@@ -200,13 +211,28 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
         report_path=BASE/'models'/'advanced'/'advanced_model_report.json'
         if not report_path.is_file():
             return jsonify(error='Offline training report is not installed.'),503
-        return jsonify(scope='Offline benchmark only; not live inference or authorization',models=json.loads(report_path.read_text(encoding='utf-8')))
+        from temporal_runtime import verify as verify_temporal
+        try: temporal,_=verify_temporal()
+        except (OSError,ValueError,RuntimeError): temporal=None
+        return jsonify(scope='Offline benchmark only; not live inference or authorization',models=json.loads(report_path.read_text(encoding='utf-8')),temporal_candidate=temporal)
     @app.get('/api/code-repair')
     def code_repair_status():
         return jsonify(code_repair.status())
     @app.post('/api/code-repair/<action>')
     def code_repair_action(action):
         try:
+            if action=='llm-start':
+                payload=request.get_json(silent=True)
+                scenario=payload.get('scenario') if isinstance(payload,dict) and set(payload)=={'scenario'} else None
+                if not isinstance(scenario,str) or scenario not in FIXTURES:return jsonify(error='Select a known repair fixture.'),400
+                if advisor is None or not callable(getattr(advisor,'propose',None)):return jsonify(error='Local LLM patch proposal is not configured.'),503
+                if code_repair.status()['state'] not in ('idle','recovered'):return jsonify(error='Finish or reset the current repair first.'),409
+                fixture=FIXTURES[scenario]
+                try:source=advisor.propose({'source':fixture['source'],'issue':fixture['title'],'expected_result':fixture['checks'][0][2]})
+                except Exception:return jsonify(error='Local LLM proposal unavailable or malformed.'),502
+                if not isinstance(source,str):return jsonify(error='Local LLM proposal malformed.'),502
+                try:return jsonify(code_repair.start(scenario,proposed_source=source))
+                except ValueError:return jsonify(error='AI candidate rejected by fixture AST policy or regression checks. No patch applied.'),422
             if action=='start':
                 payload=request.get_json(silent=True)
                 if not isinstance(payload,dict) or not isinstance(payload.get('scenario'),str):

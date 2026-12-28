@@ -29,12 +29,26 @@ def run():
     else: raise RuntimeError('Keycloak discovery unavailable')
     # Authlib/requests validates the Keycloak certificate using this CA.
     os.environ['REQUESTS_CA_BUNDLE']=cert
+    os.environ['SSL_CERT_FILE']=cert
+    native=os.environ.get('AUTOHEAL_NATIVE_SSO')=='1'
+    if native:
+        from fastapi_app import create_fastapi_app as factory
+    else: factory=create_app
     with tempfile.TemporaryDirectory() as directory:
-        app=create_app(Path(directory)/'sso.db',operator_password=os.environ['LEGACY_OPERATOR_PASSWORD'],
+        app=factory(Path(directory)/'sso.db',operator_password=os.environ['LEGACY_OPERATOR_PASSWORD'],
             oidc_config={'issuer':ISSUER,'client_id':'autoheal','client_secret':os.environ['AUTOHEAL_OIDC_CLIENT_SECRET'],
                 'redirect_uri':BASE+'/auth/callback','session_secret':os.environ['AUTOHEAL_SESSION_SECRET']})
-        server=make_server('127.0.0.1',8443,app,threaded=True,ssl_context=(cert,key))
-        thread=Thread(target=server.serve_forever,daemon=True);thread.start()
+        if native:
+            from uvicorn import Config,Server
+            server=Server(Config(app,host='127.0.0.1',port=8443,ssl_certfile=cert,ssl_keyfile=key,log_level='warning'))
+            thread=Thread(target=server.run,daemon=True);thread.start()
+            for _ in range(100):
+                if server.started:break
+                time.sleep(.1)
+            else:raise RuntimeError('Native HTTPS API did not start.')
+        else:
+            server=make_server('127.0.0.1',8443,app,threaded=True,ssl_context=(cert,key))
+            thread=Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as p:
                 browser=p.chromium.launch()
@@ -79,7 +93,8 @@ def run():
                 assert err.code==401
             print('Keycloak SSO acceptance passed: actual OIDC login, operator, viewer, unassigned role denial, local logout, Basic human bypass blocked.')
         finally:
-            app.extensions['process_lab'].close();server.shutdown();server.server_close();thread.join(timeout=5)
+            if native:server.should_exit=True;thread.join(timeout=10)
+            else:app.extensions['process_lab'].close();server.shutdown();server.server_close();thread.join(timeout=5)
 
 if __name__=='__main__':
     run()

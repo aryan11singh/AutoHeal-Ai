@@ -85,19 +85,26 @@ class CodeRepairLab:
     def status(self):
         with self.lock:
             return dict(self.state) if self.state else {'state':'idle','scenarios':list(FIXTURES)}
-    def start(self,scenario):
+    def start(self,scenario,proposed_source=None):
         with self.lock:
             if scenario not in FIXTURES:raise ValueError('Unknown repair fixture.')
             if self.state and self.state['state'] in ('proposed','approved'):
                 raise ValueError('Finish or reset the current repair first.')
             fixture=FIXTURES[scenario]
             original=fixture['source'];candidate=candidate_for(scenario)
+            if proposed_source is not None:
+                # Parse but never execute model bytes. Only an AST identical to the
+                # developer-approved patch is eligible; use canonical local source.
+                if not isinstance(proposed_source,str) or len(proposed_source)>2000:raise ValueError('AI proposal outside the permitted fixture patch.')
+                try: matching=ast.dump(ast.parse(proposed_source),include_attributes=False)==ast.dump(ast.parse(candidate),include_attributes=False)
+                except (SyntaxError,ValueError,RecursionError):matching=False
+                if not matching:raise ValueError('AI proposal rejected by the exact AST policy.')
             before=run_checks(scenario,original);after=run_checks(scenario,candidate)
             if before['passed'] or not after['passed']:raise ValueError('Fixture regression proof failed.')
             diff=''.join(difflib.unified_diff(original.splitlines(True),candidate.splitlines(True),fromfile='original.py',tofile='candidate.py'))
             self.state={'state':'proposed','scenario':scenario,'title':fixture['title'],'original':original,
                 'candidate':candidate,'source':original,'candidate_sha256':digest(candidate),
-                'diff':diff,'baseline_tests':before,'candidate_tests':after,'last_validation':after,
+                'proposal_source':'local-llm-validated' if proposed_source is not None else 'deterministic-ast','diff':diff,'baseline_tests':before,'candidate_tests':after,'last_validation':after,
                 'note':'Rule-based AST patch of an isolated fixture, not unconstrained LLM code repair.'}
             return self.status()
     def action(self,action):

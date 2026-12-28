@@ -32,4 +32,13 @@ if __name__=='__main__':
     try:call('/api/assistant',{'topic':'overview'},role='viewer')
     except HTTPError as e:assert e.code==403
     else:raise AssertionError('Viewer must not invoke assistant')
+    call('/api/code-repair/reset',{})
+    try:
+        candidate=call('/api/code-repair/llm-start',{'scenario':'empty-average'})
+        assert candidate['proposal_source']=='local-llm-validated' and candidate['state']=='proposed'
+        assert candidate['candidate_tests']['passed']
+        print('Actual LLM patch accepted by AST policy; approval still required.')
+    except HTTPError as e:
+        assert e.code in (422,502) and call('/api/code-repair')['state']=='idle'
+        print('Actual LLM patch refused safely; no repair state changed.',e.code)
     print('Verified actual local model:',status['model'],'; incident and repair advice with unchanged state; viewer denied.')

@@ -299,8 +299,38 @@ Enable actual advanced checkpoint inference:
 
 The four checkpoints are verified against SHA-256 manifest before loading. The XGBoost score is also returned by the existing forecast API when enabled. The model workbench supports explicit raw six-sample XGBoost metrics, normalized LSTM windows, fixed-topology normalized GNN features, and structured HDFS event IDs. Results are advisory-only. Synthetic training does not establish production accuracy, and BERT remains limited by recall. No optional ML or LLM result can approve a recovery.
 
-The Flask backend and existing browser UI remain the validated application; a native FastAPI/React migration, general-purpose safe code repair and target-environment validation are distinct future work.
+The Flask backend and classic UI remain a compatibility path. See the v15 section for the native FastAPI/React migration. General-purpose repository repair and target-environment validation remain distinct work.
 
 ### Recall-oriented HDFS candidate experiment
 
 The optional experiment in bert_recall_experiment.py keeps the original outer holdout separate, splits the original training partition into train and validation, tunes epoch and anomaly threshold only on validation with a precision floor, then evaluates the held-out test data once. Candidate weights and metrics are uploaded separately, and do not replace the published baseline automatically.
+
+The optional local AI patch button asks the LLM to classify the repair intent into one of two structured guard types. A trusted local AST generator inserts that guard into the developer-owned fixture; the resulting candidate is compared to the exact known-good AST and rejected if it differs. Only the locally generated canonical fixture source is executed in tests. Approval and validation remain mandatory; this is intentionally not arbitrary external repository repair.
+
+Verified recall experiment: on the original 1,985 held-out block sessions, the candidate had precision 0.9737, recall 0.4744, F1 0.6379, identical to v13. No improvement was established, so the baseline remains active. See https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/51801495468 .
+
+
+## Native FastAPI + React (v15 local migration)
+
+The same domain operations are registered directly with Flask or the native FastAPI router; the ASGI application does not proxy to Flask. Native authentication, body limits, security headers, scope-restricted collector credentials and optional Keycloak session integration are preserved. The React console is served at /react/; the classic console remains at / for compatibility. The native API schema is available at /openapi.json for authenticated users.
+
+Local setup on Windows (project-isolated CPU inference and private LLM):
+
+    python -m venv --system-site-packages .venv
+    .venv/Scripts/python.exe -m pip install -r requirements.txt -r requirements-asgi.txt -r requirements-advanced.txt -r requirements-browser.txt
+    .venv/Scripts/python.exe -m pip install "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu
+    cd frontend
+    npm ci
+    npm run build
+
+Install official Ollama portable Windows CLI under .local-runtime/ollama and pull qwen2.5:0.5b-instruct with the local service running. Use start_local.ps1 with -Advanced and -LLM to enable optional inference. Runtime, downloaded raw public research logs, credentials and node_modules are ignored by both Git and Docker.
+
+Production-style native overlay (requires Docker):
+
+    docker compose -f compose.yaml -f compose.asgi.yaml up --build -d
+
+Combine with compose.advanced.yaml, compose.llm.yaml, compose.monitoring.yaml, compose.tls.yaml and compose.sso.yaml as needed. Keep one app worker while the owned process/fixture lab state remains in-memory. The native container uses a multi-stage React build and Uvicorn with default forwarded-header processing disabled; the isolated TLS overlay enables only the trusted scheme adapter. The previously validated Flask container remains an explicit compatibility fallback.
+
+### Temporal HDFS BERT candidate (v15)
+
+The separately versioned checkpoint uses structured event IDs and relative inter-event gap buckets. On the same 1,985 held-out historical HDFS sessions, recall improved from 0.4744 to 0.5641 (44/78 anomalies detected), F1 from 0.6379 to 0.6718, while precision fell from 0.9737 to 0.8302. The threshold (0.98) was selected on validation data only. The baseline is retained; neither detector is suitable as a sole production gate. The candidate is available as `bert-temporal` in the model workbench and is advisory only. Use event/gap pairs like `[{"event":"E5","gap":"start"},{"event":"E10","gap":"1"}]`; buckets 0–8 correspond to searchsorted cutoffs [0,1,3,10,30,120,600,3600] seconds, with start/backward for missing or reversed timing. No raw logs, identifiers or absolute timestamps are shipped. See `models/bert-temporal/temporal_report.json`.

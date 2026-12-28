@@ -25,7 +25,11 @@ class ProcessLab:
         flags=getattr(subprocess,'CREATE_NO_WINDOW',0) if os.name=='nt' else 0
         # Keep database/operator credentials out of the owned child environment.
         child_env={k:v for k,v in os.environ.items() if k.upper() in {'PATH','SYSTEMROOT','WINDIR','TEMP','TMP','HOME','LANG','LC_ALL'}}
-        self.child=subprocess.Popen([sys.executable,'-u',str(WORKER)],env=child_env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',bufsize=1,creationflags=flags)
+        # Windows venv launchers can spawn an interpreter with a different PID.
+        # The standalone worker has only stdlib dependencies, so launch the
+        # verified base interpreter directly and keep PID verification intact.
+        interpreter=getattr(sys,'_base_executable',sys.executable) if os.name=='nt' else sys.executable
+        self.child=subprocess.Popen([interpreter,'-u',str(WORKER)],env=child_env,stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,encoding='utf-8',bufsize=1,creationflags=flags)
         self.last_pid=self.child.pid;self.exit_code=None;self.responses=Queue();self.reader=threading.Thread(target=self._read,args=(self.child,self.responses),daemon=True);self.reader.start()
         if not self.registered: atexit.register(self.close);self.registered=True
         self.state='healthy';self._probe()
