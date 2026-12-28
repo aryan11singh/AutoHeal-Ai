@@ -45,7 +45,7 @@ def load(kind,root=ROOT):
         model.eval()
         return model,reports[1]['threshold'] if kind=='lstm' else None
     if kind=='bert':
-        from transformers import BertForSequenceClassification
+        from local_bert import BertForSequenceClassification
         model=BertForSequenceClassification.from_pretrained(root/'hdfs_event_bert',local_files_only=True,use_safetensors=True)
         model.eval()
         return model,json.loads((root/'hdfs_event_vocab.json').read_text(encoding='utf-8'))

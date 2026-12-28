@@ -56,7 +56,7 @@ def encode(sequences,vocab,limit=96):
 def train(logs,labels,out):
     import torch
     from torch import nn
-    from transformers import BertConfig,BertForSequenceClassification
+    from local_bert import BertConfig,BertForSequenceClassification
     torch.set_num_threads(2);torch.manual_seed(SEED+2)
     sequences,y,lines=temporal_sessions(logs,labels)
     original_labels=hdfs_sessions(logs,labels)[1]

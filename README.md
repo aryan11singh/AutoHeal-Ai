@@ -334,3 +334,7 @@ Combine with compose.advanced.yaml, compose.llm.yaml, compose.monitoring.yaml, c
 ### Temporal HDFS BERT candidate (v15)
 
 The separately versioned checkpoint uses structured event IDs and relative inter-event gap buckets. On the same 1,985 held-out historical HDFS sessions, recall improved from 0.4744 to 0.5641 (44/78 anomalies detected), F1 from 0.6379 to 0.6718, while precision fell from 0.9737 to 0.8302. The threshold (0.98) was selected on validation data only. The baseline is retained; neither detector is suitable as a sole production gate. The candidate is available as `bert-temporal` in the model workbench and is advisory only. Use event/gap pairs like `[{"event":"E5","gap":"start"},{"event":"E10","gap":"1"}]`; buckets 0–8 correspond to searchsorted cutoffs [0,1,3,10,30,120,600,3600] seconds, with start/backward for missing or reversed timing. No raw logs, identifiers or absolute timestamps are shipped. See `models/bert-temporal/temporal_report.json`.
+
+### BERT dependency hardening
+
+The release security audit flagged the former Transformers 4.x dependency. The fixed AutoHeal event-classifier architecture now runs using a bounded local PyTorch encoder and strictly loaded safetensors. No hub access or generic model loader is used. The original trained checkpoints and published historical metrics are preserved; regression tests compare both checkpoint logits to frozen reference outputs, and exercise training and checkpoint save/reload. Newly trained research artifacts are separate experiments.

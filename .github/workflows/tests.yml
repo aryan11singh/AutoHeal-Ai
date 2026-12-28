@@ -200,6 +200,7 @@ jobs:
         run: |
           python -m unittest discover -s tests -p test_assistant_runtime.py -v
           python -m unittest discover -s tests -p test_temporal_runtime.py -v
+          python -m unittest discover -s tests -p test_local_bert.py -v
       - name: Fetch public research HDFS sample and ground-truth labels
         shell: bash
         run: |

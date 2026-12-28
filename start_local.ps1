@@ -13,7 +13,7 @@ if (!$env:AUTOHEAL_PASSWORD) {
 if ($env:AUTOHEAL_PASSWORD.Length -lt 12) {throw 'Operator password must be at least 12 characters.'}
 $env:AUTOHEAL_DB=Join-Path $PSScriptRoot 'autoheal.db'
 if ($Advanced) {
-    & $python -c "import torch,xgboost,transformers; print('Advanced runtime ready')"
+    & $python -c "import torch,xgboost,safetensors,local_bert; print('Advanced runtime ready')"
     if ($LASTEXITCODE -ne 0) {throw 'Install CPU PyTorch and requirements-advanced.txt.'}
     $env:AUTOHEAL_ADVANCED_INFERENCE='1'
 } else {$env:AUTOHEAL_ADVANCED_INFERENCE='0'}

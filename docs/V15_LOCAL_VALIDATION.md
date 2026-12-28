@@ -20,3 +20,9 @@ The temporal HDFS candidate is additional, not a replacement. It improves recall
 Docker is unavailable in the local environment; actual native container, PostgreSQL, TLS, and Keycloak exchange must run on an authorized staging host. The organization must supply an approved target, authorized telemetry, independent security review, production capacity goals and change control. Do not upload local model downloads, raw research logs, credentials, databases, environment directories or personal interview material. No deployment claim follows from this report.
 
 Python dependency audit tool installed locally, but the network policy blocks PyPI; no vulnerability verdict is available locally. Run the CI dependency-security job on the release branch, including optional advanced dependencies.
+
+## First GitHub staging run
+
+Run 52251705698 on release/v15-enterprise: 7/8 passed (unit/PostgreSQL, Compose deployment and restore, TLS, Keycloak SSO, browser, local LLM, advanced model training). Dependency security failed because Transformers 4.57.6 had 10 reported vulnerabilities. A bounded PyTorch/safetensors BERT implementation replaces the vulnerable dependency without modifying either existing checkpoint. The 55-test local regression run passed 54 tests with one dedicated PostgreSQL test skipped; frozen logits and training/save/reload tests passed. The second staging run must verify the dependency gate; no merge until passing.
+
+The replacement also completed an actual HDFS recall-oriented training experiment on 104,815 source rows. On 1,985 held-out sessions it reproduced precision 0.9737, recall 0.4744 and F1 0.6379. This is a separate candidate; existing baseline and temporal checkpoint files are unchanged.

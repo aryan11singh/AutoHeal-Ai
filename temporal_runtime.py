@@ -36,7 +36,7 @@ def encoded_features(value,vocab):
 @lru_cache(maxsize=1)
 def load():
     report,vocab=verify()
-    from transformers import BertForSequenceClassification
+    from local_bert import BertForSequenceClassification
     model=BertForSequenceClassification.from_pretrained(ROOT/'candidate',local_files_only=True,use_safetensors=True)
     model.eval()
     return model,report,vocab

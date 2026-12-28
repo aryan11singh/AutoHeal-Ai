@@ -5,7 +5,7 @@ COPY requirements.txt requirements-postgres.txt requirements-deploy.txt requirem
 ARG AUTOHEAL_ADVANCED=0
 RUN pip install --no-cache-dir -r requirements-deploy.txt && useradd -m autoheal && mkdir /data && chown autoheal:autoheal /data
 RUN if [ "$AUTOHEAL_ADVANCED" = "1" ]; then pip install --no-cache-dir -r requirements-advanced.txt && pip install --no-cache-dir "torch>=2.6,<3" --index-url https://download.pytorch.org/whl/cpu; fi
-COPY advanced_runtime.py temporal_runtime.py advanced_ml.py code_repair_lab.py oidc.py app.py intelligence.py sandbox_service.py storage.py advisor.py process_lab.py lab_worker.py measured_model.py wsgi.py ./
+COPY advanced_runtime.py temporal_runtime.py local_bert.py advanced_ml.py code_repair_lab.py oidc.py app.py intelligence.py sandbox_service.py storage.py advisor.py process_lab.py lab_worker.py measured_model.py wsgi.py ./
 COPY static ./static
 COPY models/measured_latency.json ./models/measured_latency.json
 COPY models/advanced ./models/advanced
