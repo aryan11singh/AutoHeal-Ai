@@ -22,6 +22,21 @@ AutoHeal AI combines application telemetry, machine learning, deep learning, inc
 | Operations | React console, native FastAPI, audit trail, SQLite/PostgreSQL, Prometheus/Grafana, optional MLflow |
 | Security | Scoped roles, TLS, Keycloak OIDC, strict JSON validation, bounded throttling and dependency scanning |
 
+## Web authentication
+
+The Windows launcher enables the native web login at `http://127.0.0.1:5050/login`. Sign in as
+`operator` using the password entered at startup, or create a read-only viewer account
+at `/signup`. New users cannot grant themselves repair approval or execution rights.
+The Windows loopback-only launcher permits operator and new signup passwords with at least 6 characters; the standard web mode requires 12+ and rejects shorter registered credentials. Short-password mode is not for production. Registered passwords use salted PBKDF2-HMAC-SHA256 (600,000 iterations).
+Sessions expire after 30 minutes, are revoked on logout and do not survive server restarts.
+The database includes viewer accounts; protect database backups as sensitive data.
+HTTP is accepted only on loopback; other web access requires HTTPS.
+API Basic Auth remains supported. Web accounts are opt-in (`AUTOHEAL_WEB_AUTH=1`)
+and mutually exclusive with Keycloak SSO. For enterprise deployment prefer managed SSO
+and gateway/shared abuse controls; local login does not provide email verification,
+password recovery, MFA, or multi-worker session sharing.
+For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login.
+
 ## Architecture
 
 ```mermaid
@@ -51,7 +66,7 @@ flowchart LR
 | Storage | SQLite, PostgreSQL |
 | Infrastructure | Docker Compose, NGINX TLS, Keycloak, Prometheus, Grafana, GitHub Actions |
 
-## Quick start — Windows
+## Quick start - Windows
 
 Prerequisites: Python 3.12 or 3.13, Node.js 22 with npm, and Git. Docker and Ollama are optional for the basic dashboard.
 
@@ -67,7 +82,7 @@ cd ..
 .\start_local.ps1
 ```
 
-Enter a private operator password of at least 12 characters when prompted. Sign in as `operator` at **http://127.0.0.1:5050/react/**. The classic console is at `/` and the authenticated API schema is at `/openapi.json`. Configure distinct `AUTOHEAL_VIEWER_PASSWORD` and `AUTOHEAL_COLLECTOR_PASSWORD` environment variables for restricted roles when needed. Never commit credentials.
+Enter a private operator password of at least 6 characters when prompted for local-only use. The standard deployment still requires 12 or more characters. Do not expose the local short-password mode through a proxy or tunnel. Sign in as `operator` at **http://127.0.0.1:5050/react/**. The classic console is at `/` and the authenticated API schema is at `/openapi.json`. Configure distinct `AUTOHEAL_VIEWER_PASSWORD` and `AUTOHEAL_COLLECTOR_PASSWORD` environment variables for restricted roles when needed. Never commit credentials.
 
 Enable the optional advanced CPU model workbench:
 
@@ -133,7 +148,7 @@ These metrics come from held-out research or controlled lab benchmarks, **not me
 
 The temporal candidate increased recall from 47.44% to 56.41% while precision decreased from 97.37% to 83.02%. Both checkpoints remain available. The historical HDFS sample has 104,815 log rows and 7,940 labeled block sessions. The BERT encoder uses bounded local PyTorch and safetensors without the former vulnerable Transformers dependency.
 
-Reports: [Model registry](models/registry.json) · [Advanced metrics](models/advanced/advanced_model_report.json) · [Temporal candidate](models/bert-temporal/temporal_report.json) · [Measured latency](models/measured_latency.json) · [BGL benchmark](models/bgl_alert_report.json).
+Reports: [Model registry](models/registry.json) � [Advanced metrics](models/advanced/advanced_model_report.json) � [Temporal candidate](models/bert-temporal/temporal_report.json) � [Measured latency](models/measured_latency.json) � [BGL benchmark](models/bgl_alert_report.json).
 
 ## Security
 
@@ -176,7 +191,7 @@ Reports: [Model registry](models/registry.json) · [Advanced metrics](models/adv
 
 | Verified check | Result |
 |---|---|
-| GitHub Actions on merged `main` | **8/8 passed** — [Run 52258134721](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52258134721) |
+| GitHub Actions on merged `main` | **8/8 passed** - [Run 52258134721](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52258134721) |
 | Local regression | 60 passed, 1 PostgreSQL-only skip, zero failures |
 | Security-specific tests | 6/6 passed |
 | Local read load | 200 requests, concurrency 8, zero errors, p95 132.79 ms |
@@ -188,31 +203,32 @@ CI exercises disposable Docker/PostgreSQL deployment and restore, browser, TLS, 
 
 ```text
 AutoHeal-Ai/
-├── frontend/                React console
-├── static/                  Classic console
-├── fastapi_app.py / asgi.py  Native API and deployment
-├── app.py / storage.py       Shared operations and persistence
-├── security_controls.py      Strict JSON and rate limiting
-├── advisor.py                Private Ollama integration
-├── code_repair_lab.py        Trusted fixture repair pipeline
-├── process_lab.py            Owned-process recovery
-├── advanced_ml.py            Advanced model training
-├── local_bert.py             Local BERT encoder
-├── models/                  Checkpoints and evaluation reports
-├── datasets/                Safe aggregate and measured lab artifacts
-├── deployment/              TLS/identity configuration
-├── monitoring/              Prometheus/Grafana
-├── docs/                    Engineering documentation
-├── tests/                   Regression and security tests
-└── .github/workflows/        Automated staging acceptance
+��� frontend/                React console
+��� static/                  Classic console
+��� fastapi_app.py / asgi.py  Native API and deployment
+��� app.py / storage.py       Shared operations and persistence
+��� security_controls.py      Strict JSON and rate limiting
+��� advisor.py                Private Ollama integration
+��� code_repair_lab.py        Trusted fixture repair pipeline
+��� process_lab.py            Owned-process recovery
+��� advanced_ml.py            Advanced model training
+��� local_bert.py             Local BERT encoder
+��� models/                  Checkpoints and evaluation reports
+��� datasets/                Safe aggregate and measured lab artifacts
+��� deployment/              TLS/identity configuration
+��� monitoring/              Prometheus/Grafana
+��� docs/                    Engineering documentation
+��� tests/                   Regression and security tests
+��� .github/workflows/        Automated staging acceptance
 ```
 
 ## Documentation
 
 - [Production readiness and runbook](docs/PRODUCTION_READINESS.md)
 - [Deployment acceptance](docs/DEPLOYMENT_ACCEPTANCE.md)
-- [Technical report — earlier design and research context](docs/TECHNICAL_REPORT.md)
+- [Technical report - earlier design and research context](docs/TECHNICAL_REPORT.md)
 - [v15 local validation](docs/V15_LOCAL_VALIDATION.md)
 - [Preserved v15 release branch](https://github.com/aryan11singh/AutoHeal-Ai/tree/release/v15-enterprise)
 
 **Production boundary:** real enterprise rollout requires organization-approved targets, authorized telemetry and labeled outcomes, calibrated alerts, representative load and soak testing, independent security review, backup/restore controls and change approval. Keep the recovery lab isolated; do not expose it directly to the public Internet. No real company service has been repaired by this project.
+

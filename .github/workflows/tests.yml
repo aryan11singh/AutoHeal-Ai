@@ -91,6 +91,7 @@ jobs:
       - run: npm ci && npm run build && npm audit
         working-directory: frontend
       - run: python react_acceptance.py
+      - run: python web_auth_acceptance.py
       - run: python native_load_acceptance.py
   dependency-security:
     runs-on: ubuntu-latest
@@ -257,3 +258,4 @@ jobs:
       - name: Tear down disposable stack
         if: always()
         run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml down --volumes
+

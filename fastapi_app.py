@@ -29,7 +29,7 @@ from app import BASE, register_operations
 from security_controls import WindowLimiter, strict_json
 
 MAX_BODY=65536
-CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'"
+CSP="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; object-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 _context=ContextVar('autoheal_native_request')
 
 def jsonify(*args,**kwargs):
@@ -155,11 +155,17 @@ class TrustedScheme:
             if values==[b'https']:scope={**scope,'scheme':'https'}
         await self.app(scope,receive,send)
 
-def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False):
+def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False,local_web_auth=False,local_short_password=False):
     passwords={k:v for k,v in [('operator',operator_password),('viewer',viewer_password),('collector',collector_password)] if v is not None}
-    if any(not isinstance(p,str) or len(p)<12 for p in passwords.values()):raise ValueError('Passwords must contain at least 12 characters.')
+    if local_short_password and (not local_web_auth or oidc_config or trust_tls_proxy or database_url):raise ValueError('Short passwords are restricted to direct loopback SQLite web mode.')
+    if any(not isinstance(p,str) or len(p)<(6 if local_short_password and role=='operator' else 12) for role,p in passwords.items()):raise ValueError('Passwords must meet the configured minimum length.')
     if passwords and 'operator' not in passwords:raise ValueError('Configure operator password first.')
     if len(set(passwords.values()))!=len(passwords):raise ValueError('Role passwords must be distinct.')
+    if local_web_auth and (oidc_config or not operator_password):raise ValueError('Web authentication requires an operator password and cannot be combined with OIDC.')
+    web=None
+    if local_web_auth:
+        from web_auth import WebAuth
+        web=WebAuth(db_path,database_url,passwords,local_short_password=local_short_password)
     @asynccontextmanager
     async def lifespan(app):
         yield
@@ -181,7 +187,9 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
         if oidc_config and path in ('/auth/login','/auth/callback'):
             wait=auth_flow.hit(peer)
             if wait is not None:error=limited(wait)
-        if path!='/healthz' and not (oidc_config and path in auth_paths):
+        web_role=web.role(request) if web else None
+        if web and path!='/healthz' and not web.secure_transport(request):error=JSONResponse({'error':'Web authentication requires permitted direct transport.'},status_code=403)
+        if error is None and path!='/healthz' and not (oidc_config and path in auth_paths) and not (web and path in web.paths):
             if passwords or oidc_config:
                 username=None;password=''
                 try:
@@ -194,11 +202,17 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                 wait=failed_auth.blocked(peer) if has_auth else None
                 valid=bool(wait is None and expected and hmac.compare_digest(password.encode(),expected.encode()))
                 if has_auth and not valid and wait is None:failed_auth.hit(peer)
-                if wait is not None and not (oidc_config and session_role(request)):error=limited(wait)
+                if wait is not None and not web_role and not (oidc_config and session_role(request)):error=limited(wait)
                 elif oidc_config:
                     role=session_role(request) or ('collector' if valid and username=='collector' else 'anonymous')
                     if role=='anonymous':error=RedirectResponse('/auth/login',status_code=302) if path in ('/','/react/','/classic/') else JSONResponse({'error':'Keycloak sign-in required.'},status_code=401)
                     if error is None and request.method=='POST' and role in ('operator','viewer') and request.headers.get('origin')!=str(request.base_url).rstrip('/'):
+                        error=JSONResponse({'error':'Same-origin session write required.'},status_code=403)
+                elif web:
+                    role=web_role or (username if valid else 'anonymous')
+                    if error is None and not web_role and path in ('/','/react/','/react','/classic/'):error=RedirectResponse('/login',status_code=302)
+                    elif error is None and role=='anonymous':error=JSONResponse({'error':'Sign in required.'},status_code=401)
+                    if error is None and web_role and request.method=='POST' and request.headers.get('origin')!=str(request.base_url).rstrip('/'):
                         error=JSONResponse({'error':'Same-origin session write required.'},status_code=403)
                 elif valid:role=username
                 else:error=JSONResponse({'error':'Valid AutoHeal credentials required.'},status_code=401,headers={'WWW-Authenticate':'Basic realm="AutoHeal", charset="UTF-8"'})
@@ -216,18 +230,20 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                 wait=expensive.hit(peer)
                 if wait is not None:error=limited(wait)
         response=error if error is not None else await call_next(request)
-        response.headers.update({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'no-referrer','Content-Security-Policy':CSP})
+        response.headers.update({'X-Content-Type-Options':'nosniff','X-Frame-Options':'DENY','Referrer-Policy':'same-origin' if web else 'no-referrer','Content-Security-Policy':CSP})
         response.headers['Permissions-Policy']='camera=(), microphone=(), geolocation=(), payment=()'
         response.headers['X-Permitted-Cross-Domain-Policies']='none'
         if request.url.scheme=='https':response.headers['Strict-Transport-Security']='max-age=86400'
         if path.startswith('/api/') or path.startswith('/auth/') or operator_password or oidc_config:response.headers['Cache-Control']='no-store'
         return response
+    if web:web.routes(app)
     if oidc_config:
         configure_native_oidc(app,oidc_config)
         app.add_middleware(SessionMiddleware,secret_key=oidc_config['session_secret'],session_cookie='autoheal_session',max_age=600,same_site='lax',https_only=True)
     if trust_tls_proxy:app.add_middleware(TrustedScheme)
     router=NativeRouter(app)
     app.state.operations=router
-    register_operations(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,operator_password,database_url,advisor,passwords,oidc_config)
+    register_operations(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,operator_password,database_url,advisor,passwords,oidc_config,local_web_auth=local_web_auth)
     app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
     return app
+

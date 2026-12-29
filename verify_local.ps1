@@ -14,7 +14,10 @@ if($LASTEXITCODE -ne 0){throw 'Regression tests failed.'}
 $env:AUTOHEAL_BROWSER_CHANNEL='chrome'
 & $python react_acceptance.py
 if($LASTEXITCODE -ne 0){throw 'React browser acceptance failed.'}
+& $python web_auth_acceptance.py
+if($LASTEXITCODE -ne 0){throw 'Web authentication browser acceptance failed.'}
 & $python native_load_acceptance.py
 if($LASTEXITCODE -ne 0){throw 'Native load acceptance failed.'}
 if($RealModels){& $python local_model_acceptance.py;if($LASTEXITCODE -ne 0){throw 'Actual local model integration failed.'}}
 Write-Host 'Local verification completed.'
+

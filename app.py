@@ -118,7 +118,7 @@ def create_app(db_path=BASE/'autoheal.db', operator_password=None, database_url=
     return app
 
 
-def register_operations(app, request, g, jsonify, send_from_directory, db_path, operator_password, database_url, advisor, passwords, oidc_config):
+def register_operations(app, request, g, jsonify, send_from_directory, db_path, operator_password, database_url, advisor, passwords, oidc_config, local_web_auth=False):
     """Register one set of domain operations on Flask or the native ASGI router."""
     model, report = trained_model()
     store=Store(db_path,database_url)
@@ -176,7 +176,7 @@ def register_operations(app, request, g, jsonify, send_from_directory, db_path, 
             events = [dict(r) for r in db.execute('SELECT * FROM audit ORDER BY id DESC LIMIT 30')]
             samples = [{**dict(r),'payload':json.loads(r['payload'])} for r in db.execute('SELECT * FROM samples ORDER BY id DESC LIMIT 40')][::-1]
             counts = {r['status']:r['n'] for r in db.execute('SELECT status,count(*) n FROM incidents GROUP BY status')}
-        return jsonify(model=report, incidents=incidents, audit=events, samples=samples, counts=counts, live_host={'cpu':psutil.cpu_percent(interval=.1),'memory':psutil.virtual_memory().percent,'disk':psutil.disk_usage(str(BASE.anchor)).percent}, safe_mode=True, authenticated_mode=operator_password is not None, database='PostgreSQL' if database_url else 'SQLite', advisor_enabled=advisor is not None, role=g.role, auth_mode='sso' if oidc_config else 'basic' if passwords else 'demo')
+        return jsonify(model=report, incidents=incidents, audit=events, samples=samples, counts=counts, live_host={'cpu':psutil.cpu_percent(interval=.1),'memory':psutil.virtual_memory().percent,'disk':psutil.disk_usage(str(BASE.anchor)).percent}, safe_mode=True, authenticated_mode=operator_password is not None, database='PostgreSQL' if database_url else 'SQLite', advisor_enabled=advisor is not None, role=g.role, auth_mode='sso' if oidc_config else 'web' if local_web_auth else 'basic' if passwords else 'demo')
     @app.get('/api/model/health')
     def model_health():
         with database() as db:
@@ -429,3 +429,4 @@ def register_operations(app, request, g, jsonify, send_from_directory, db_path, 
 if __name__ == '__main__':
     password=os.environ.get('AUTOHEAL_PASSWORD')
     create_app(os.environ.get('AUTOHEAL_DB',BASE/'autoheal.db'),operator_password=password,database_url=os.environ.get('AUTOHEAL_DATABASE_URL'),advisor=local_advisor(os.environ.get('AUTOHEAL_OLLAMA_MODEL')),viewer_password=os.environ.get('AUTOHEAL_VIEWER_PASSWORD') or None,collector_password=os.environ.get('AUTOHEAL_COLLECTOR_PASSWORD') or None).run(host='127.0.0.1',port=5050,debug=False)
+
