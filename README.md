@@ -35,7 +35,7 @@ API Basic Auth remains supported. Web accounts are opt-in (`AUTOHEAL_WEB_AUTH=1`
 and mutually exclusive with Keycloak SSO. For enterprise deployment prefer managed SSO
 and gateway/shared abuse controls; local login does not provide email verification,
 password recovery, MFA, or multi-worker session sharing.
-For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login.
+For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login. For public synthetic-data demos only, set AUTOHEAL_DEMO_SHORT_VIEWER_PASSWORD=1 to permit 6+ character self-registered viewer passwords. Operator and configured service credentials still require 12+ characters; leave this option unset for non-demo deployments.
 
 ## Architecture
 

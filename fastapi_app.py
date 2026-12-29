@@ -155,8 +155,9 @@ class TrustedScheme:
             if values==[b'https']:scope={**scope,'scheme':'https'}
         await self.app(scope,receive,send)
 
-def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False,local_web_auth=False,local_short_password=False):
+def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False,local_web_auth=False,local_short_password=False,demo_short_viewer_password=False):
     passwords={k:v for k,v in [('operator',operator_password),('viewer',viewer_password),('collector',collector_password)] if v is not None}
+    if demo_short_viewer_password and (not local_web_auth or oidc_config):raise ValueError('Demo viewer passwords require native web authentication.')
     if local_short_password and (not local_web_auth or oidc_config or trust_tls_proxy or database_url):raise ValueError('Short passwords are restricted to direct loopback SQLite web mode.')
     if any(not isinstance(p,str) or len(p)<(6 if local_short_password and role=='operator' else 12) for role,p in passwords.items()):raise ValueError('Passwords must meet the configured minimum length.')
     if passwords and 'operator' not in passwords:raise ValueError('Configure operator password first.')
@@ -165,7 +166,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
     web=None
     if local_web_auth:
         from web_auth import WebAuth
-        web=WebAuth(db_path,database_url,passwords,local_short_password=local_short_password)
+        web=WebAuth(db_path,database_url,passwords,local_short_password=local_short_password,demo_short_viewer_password=demo_short_viewer_password)
     @asynccontextmanager
     async def lifespan(app):
         yield

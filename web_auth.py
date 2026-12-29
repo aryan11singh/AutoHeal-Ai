@@ -32,7 +32,7 @@ def render_page(signup=False, message='', status=200, minimum=12):
     maximum = 256
     confirm = f'<label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{minimum}" maxlength="{maximum}" required>' if signup else ''
     note = 'New accounts have read-only viewer access.' if signup else 'Use your operator credentials or registered viewer account.'
-    if signup and minimum==6:note += ' Choose at least 6 characters.'
+    if signup and minimum==6:note += ' Choose at least 6 characters; a longer password is recommended.'
     password_min = f'minlength="{minimum}"' if signup else ''
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} | AutoHeal AI</title><style>
     *{{box-sizing:border-box}}body{{margin:0;background:#0a101b;color:#edf3ff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}}main{{max-width:440px;width:100%;background:#131d2d;border:1px solid #26364e;border-radius:18px;padding:36px;box-shadow:0 24px 70px #0005}}.brand{{display:flex;align-items:center;gap:12px;font-weight:700;font-size:20px}}.mark{{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#5bc5ec;color:#071424;font-size:22px}}h1{{font-size:28px;margin:32px 0 8px}}p{{color:#a9bad0;line-height:1.6}}form{{display:grid;gap:10px;margin:24px 0}}label{{font-size:14px;font-weight:600}}input{{background:#0a1322;border:1px solid #3b4d66;color:#edf3ff;border-radius:8px;padding:13px;font:inherit;margin-bottom:8px;width:100%}}button{{background:#5bc5ec;color:#071424;border:0;border-radius:8px;font:inherit;font-weight:700;padding:13px;cursor:pointer}}a{{color:#79d1f4}}button:focus-visible,input:focus-visible,a:focus-visible{{outline:3px solid #e0baff;outline-offset:3px}}.message{{color:#ffc4be;background:#39242c;padding:12px;border-radius:8px}}.foot{{font-size:14px;text-align:center}} 
@@ -42,11 +42,11 @@ def render_page(signup=False, message='', status=200, minimum=12):
 
 class WebAuth:
     paths = {'/login', '/signup', '/auth/logout'}
-    def __init__(self, path, database_url, passwords, local_short_password=False):
+    def __init__(self, path, database_url, passwords, local_short_password=False, demo_short_viewer_password=False):
         self.store = Store(path, database_url)
         self.passwords = passwords
         self.local_short_password = local_short_password
-        self.minimum = 6 if local_short_password else 12
+        self.minimum = 6 if local_short_password or demo_short_viewer_password else 12
         with self.store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS web_users (username TEXT PRIMARY KEY, salt TEXT NOT NULL, password_hash TEXT NOT NULL)')
         self.sessions = {}
@@ -137,7 +137,7 @@ class WebAuth:
                 if signup and (name in RESERVED or len(password)<self.minimum or password!=values['confirm'][0]):
                     raise ValueError()
             except (ValueError, UnicodeError):
-                return page(signup, 'Check username, password and confirmation. Use at least 6 characters when registering.' if self.local_short_password else 'Check username, password and confirmation. Use 12+ characters when registering.', 400)
+                return page(signup, 'Check username, password and confirmation. Use at least 6 characters when registering.' if self.minimum==6 else 'Check username, password and confirmation. Use 12+ characters when registering.', 400)
             if signup:
                 if not await run_in_threadpool(self.register, name, password):
                     return page(True, 'Account could not be created. Choose another username.', 400)

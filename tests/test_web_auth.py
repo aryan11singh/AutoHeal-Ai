@@ -49,6 +49,25 @@ class WebAuthTests(unittest.TestCase):
                 login = c.post('/login', data={'username':'operator','password':'private-operator-password'}, headers=headers)
                 self.assertEqual(login.status_code, 303)
                 self.assertIn('Secure', login.headers['set-cookie'])
+    def test_demo_cloud_short_viewer_password(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)/'db'
+            with self.assertRaises(ValueError):
+                create_fastapi_app(path, operator_password='aB9xQ2', local_web_auth=True, trust_tls_proxy=True, demo_short_viewer_password=True)
+            app = create_fastapi_app(path, operator_password='private-operator-password', local_web_auth=True, trust_tls_proxy=True, demo_short_viewer_password=True)
+            headers = {'Origin':'https://cloud.example', 'X-Forwarded-Proto':'https'}
+            with TestClient(app, base_url='https://cloud.example', follow_redirects=False) as c:
+                page = c.get('/signup', headers=headers)
+                self.assertEqual(page.text.count('minlength="6"'), 2)
+                def signup(password):
+                    return c.post('/signup', data={'username':'demoviewer','password':password,'confirm':password}, headers=headers)
+                self.assertEqual(signup('aB9xQ').status_code,400)
+                self.assertEqual(signup('aB9xQ2').status_code,303)
+                self.assertEqual(c.post('/login',data={'username':'demoviewer','password':'aB9xQ2'},headers=headers).status_code,303)
+                self.assertEqual(c.get('/api/overview',headers=headers).json()['role'],'viewer')
+                self.assertEqual(c.post('/api/simulate',json={'scenario':'cpu'},headers=headers).status_code,403)
+                self.assertEqual(c.post('/login',data={'username':'operator','password':'aB9xQ2'},headers=headers).status_code,401)
+
     def test_local_web_auth(self):
         with tempfile.TemporaryDirectory() as folder:
             path = Path(folder) / 'db'
