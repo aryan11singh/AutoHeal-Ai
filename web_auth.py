@@ -1,4 +1,4 @@
-"""Opt-in native web authentication; local users are strictly read-only."""
+"""Opt-in native web authentication; viewer and private workspace identities."""
 import hashlib
 import hmac
 import re
@@ -25,30 +25,37 @@ def hash_password(password, salt):
     return hashlib.pbkdf2_hmac('sha256', password.encode('utf-8'), bytes.fromhex(salt), ITERATIONS).hex()
 
 
-def render_page(signup=False, message='', status=200, minimum=12):
-    title = 'Create an account' if signup else 'Welcome back'
-    action = '/signup' if signup else '/login'
+def render_page(signup=False, message='', status=200, minimum=12, workspace=False, workspace_enabled=False):
+    title = 'Create operator workspace' if workspace else 'Create an account' if signup else 'Welcome back'
+    action = '/workspace/signup' if workspace else '/signup' if signup else '/login'
     alternate = '<a href="/login">Sign in</a>' if signup else '<a href="/signup">Create an account</a>'
     maximum = 256
+    workspace_field = '<label for="workspace">Workspace name</label><input id="workspace" name="workspace" maxlength="80" required>' if workspace else ''
+    workspace_link = '<p class="foot"><a href="/workspace/signup">Create operator workspace</a></p>' if workspace_enabled and not workspace else ''
     confirm = f'<label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{minimum}" maxlength="{maximum}" required>' if signup else ''
     note = 'New accounts have read-only viewer access.' if signup else 'Use your operator credentials or registered viewer account.'
+    if not signup and workspace_enabled:note='Sign in with your operator workspace, administrator or viewer account.'
+    if workspace:note = 'Your private workspace, servers and telemetry. Choose a password of at least 12 characters.'
     if signup and minimum==6:note += ' Choose at least 6 characters; a longer password is recommended.'
     password_min = f'minlength="{minimum}"' if signup else ''
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} | AutoHeal AI</title><style>
     *{{box-sizing:border-box}}body{{margin:0;background:#0a101b;color:#edf3ff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}}main{{max-width:440px;width:100%;background:#131d2d;border:1px solid #26364e;border-radius:18px;padding:36px;box-shadow:0 24px 70px #0005}}.brand{{display:flex;align-items:center;gap:12px;font-weight:700;font-size:20px}}.mark{{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#5bc5ec;color:#071424;font-size:22px}}h1{{font-size:28px;margin:32px 0 8px}}p{{color:#a9bad0;line-height:1.6}}form{{display:grid;gap:10px;margin:24px 0}}label{{font-size:14px;font-weight:600}}input{{background:#0a1322;border:1px solid #3b4d66;color:#edf3ff;border-radius:8px;padding:13px;font:inherit;margin-bottom:8px;width:100%}}button{{background:#5bc5ec;color:#071424;border:0;border-radius:8px;font:inherit;font-weight:700;padding:13px;cursor:pointer}}a{{color:#79d1f4}}button:focus-visible,input:focus-visible,a:focus-visible{{outline:3px solid #e0baff;outline-offset:3px}}.message{{color:#ffc4be;background:#39242c;padding:12px;border-radius:8px}}.foot{{font-size:14px;text-align:center}} 
-    </style></head><body><main><div class="brand"><span class="mark" aria-hidden="true">A</span>AutoHeal AI</div><h1>{title}</h1><p>{note}</p>{f'<p class="message" role="alert">{escape(message)}</p>' if message else ''}<form method="post" action="{action}"><label for="username">Username</label><input id="username" name="username" autocomplete="username" maxlength="64" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="{'new-password' if signup else 'current-password'}" {password_min} maxlength="{maximum}" required>{confirm}<button type="submit">{'Create account' if signup else 'Sign in'}</button></form><p class="foot">{alternate}</p></main></body></html>"""
+    </style></head><body><main><div class="brand"><span class="mark" aria-hidden="true">A</span>AutoHeal AI</div><h1>{title}</h1><p>{note}</p>{f'<p class="message" role="alert">{escape(message)}</p>' if message else ''}<form method="post" action="{action}">{workspace_field}<label for="username">Username</label><input id="username" name="username" autocomplete="username" maxlength="64" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="{'new-password' if signup else 'current-password'}" {password_min} maxlength="{maximum}" required>{confirm}<button type="submit">{'Create workspace' if workspace else 'Create account' if signup else 'Sign in'}</button></form><p class="foot">{alternate}</p>{workspace_link}</main></body></html>"""
     return HTMLResponse(html, status_code=status)
 
 
 class WebAuth:
     paths = {'/login', '/signup', '/auth/logout'}
-    def __init__(self, path, database_url, passwords, local_short_password=False, demo_short_viewer_password=False):
+    def __init__(self, path, database_url, passwords, local_short_password=False, demo_short_viewer_password=False, workspace_registration=False):
         self.store = Store(path, database_url)
         self.passwords = passwords
+        self.workspace_registration = workspace_registration
+        self.paths = set(self.paths) | ({'/workspace/signup'} if workspace_registration else set())
         self.local_short_password = local_short_password
         self.minimum = 6 if local_short_password or demo_short_viewer_password else 12
         with self.store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS web_users (username TEXT PRIMARY KEY, salt TEXT NOT NULL, password_hash TEXT NOT NULL)')
+            db.execute('CREATE TABLE IF NOT EXISTS workspace_accounts (username TEXT PRIMARY KEY, workspace_id TEXT UNIQUE NOT NULL, workspace_name TEXT NOT NULL)')
         self.sessions = {}
         self.lock = Lock()
         self.attempts = WindowLimiter(10, 60)
@@ -61,20 +68,26 @@ class WebAuth:
             return bool(loopback and not any(k == 'forwarded' or k.startswith('x-forwarded-') for k in request.headers))
         return request.url.scheme == 'https' or loopback
 
-    def register(self, name, password):
+    def register(self, name, password, workspace=None):
         salt = secrets.token_hex(16)
         digest = hash_password(password, salt)
         with self.store.connect() as db:
-            return db.execute('INSERT INTO web_users(username,salt,password_hash) VALUES(?,?,?) ON CONFLICT(username) DO NOTHING', (name, salt, digest)).rowcount == 1
+            added = db.execute('INSERT INTO web_users(username,salt,password_hash) VALUES(?,?,?) ON CONFLICT(username) DO NOTHING', (name, salt, digest)).rowcount == 1
+            if added and workspace is not None:
+                db.execute('INSERT INTO workspace_accounts(username,workspace_id,workspace_name) VALUES(?,?,?)',(name,secrets.token_hex(16),workspace))
+            return added
 
     def authenticate(self, name, password):
         if len(password) < self.minimum:return None
         if name in ('operator', 'viewer') and name in self.passwords:
             return name if hmac.compare_digest(password.encode(), self.passwords[name].encode()) else None
         with self.store.connect() as db:
-            row = db.execute('SELECT salt,password_hash FROM web_users WHERE username=?', (name,)).fetchone()
+            row = db.execute('SELECT u.salt,u.password_hash,w.workspace_id FROM web_users AS u LEFT JOIN workspace_accounts AS w ON w.username=u.username WHERE u.username=?', (name,)).fetchone()
         digest = hash_password(password, row['salt'] if row else self.dummy_salt)
-        return 'viewer' if row and hmac.compare_digest(digest, row['password_hash']) else None
+        if not row or not hmac.compare_digest(digest, row['password_hash']):return None
+        if row['workspace_id']:
+            return 'workspace:'+row['workspace_id'] if self.workspace_registration and len(password)>=12 else None
+        return 'viewer'
 
     def role(self, request):
         token = request.cookies.get(COOKIE, '')
@@ -102,45 +115,49 @@ class WebAuth:
             return token
 
     def routes(self, app):
-        def page(signup=False,message='',status=200):
-            return render_page(signup,message,status,self.minimum)
+        def page(signup=False,message='',status=200,workspace=False):
+            return render_page(signup,message,status,12 if workspace else self.minimum,workspace,self.workspace_registration)
         @app.get('/login', include_in_schema=False)
         async def login_page(request: Request):
-            return RedirectResponse('/react/', status_code=303) if self.role(request) else page()
+            role=self.role(request)
+            return RedirectResponse('/workspace/' if role.startswith('workspace:') else '/react/', status_code=303) if role else page()
 
         @app.get('/signup', include_in_schema=False)
         async def signup_page():
             return page(True)
 
-        async def submit(request, signup):
+        async def submit(request, signup, workspace=False):
+            def form(message='',status=200):return page(signup,message,status,workspace)
             if request.headers.get('origin') != str(request.base_url).rstrip('/') or request.headers.get('sec-fetch-site') == 'cross-site':
-                return page(signup, 'Same-origin form required.', 403)
+                return form('Same-origin form required.', 403)
             peer = request.client.host if request.client else 'unknown'
             wait = (self.registrations if signup else self.attempts).hit(peer)
             if wait is not None:
                 return JSONResponse({'error':'Too many attempts. Try again later.'}, status_code=429, headers={'Retry-After':str(wait)})
             if request.headers.get('content-type','').split(';',1)[0] != 'application/x-www-form-urlencoded':
-                return page(signup, 'Invalid form.', 415)
+                return form('Invalid form.', 415)
             body = bytearray()
             async for chunk in request.stream():
                 body.extend(chunk)
                 if len(body) > 8192:
-                    return page(signup, 'Form too large.', 413)
+                    return form('Form too large.', 413)
             try:
-                values = parse_qs(body.decode('utf-8'), strict_parsing=True, keep_blank_values=True, max_num_fields=3, errors='strict')
-                if set(values) != ({'username','password','confirm'} if signup else {'username','password'}) or any(len(v)!=1 for v in values.values()):
+                values = parse_qs(body.decode('utf-8'), strict_parsing=True, keep_blank_values=True, max_num_fields=4, errors='strict')
+                if set(values) != ({'username','password','confirm','workspace'} if workspace else {'username','password','confirm'} if signup else {'username','password'}) or any(len(v)!=1 for v in values.values()):
                     raise ValueError()
                 name = values['username'][0].strip().lower()
                 password = values['password'][0]
                 if not re.fullmatch(r'[a-z0-9][a-z0-9_.-]{2,63}', name) or not 1 <= len(password) <= 256:
                     raise ValueError()
-                if signup and (name in RESERVED or len(password)<self.minimum or password!=values['confirm'][0]):
+                workspace_name=values['workspace'][0].strip() if workspace else None
+                if workspace and (not workspace_name or len(workspace_name)>80 or any(ord(c)<32 for c in workspace_name)):raise ValueError()
+                if signup and (name in RESERVED or len(password)<(12 if workspace else self.minimum) or password!=values['confirm'][0]):
                     raise ValueError()
             except (ValueError, UnicodeError):
-                return page(signup, 'Check username, password and confirmation. Use at least 6 characters when registering.' if self.minimum==6 else 'Check username, password and confirmation. Use 12+ characters when registering.', 400)
+                return form('Check username, workspace name, password and confirmation. Use at least '+str(12 if workspace else self.minimum)+' characters when registering.',400)
             if signup:
-                if not await run_in_threadpool(self.register, name, password):
-                    return page(True, 'Account could not be created. Choose another username.', 400)
+                if not await run_in_threadpool(self.register, name, password, workspace_name):
+                    return form('Account could not be created. Choose another username.',400)
                 return RedirectResponse('/login', status_code=303)
             role = await run_in_threadpool(self.authenticate, name, password)
             if not role:
@@ -149,7 +166,7 @@ class WebAuth:
             token = self.issue(role)
             if token is None:
                 return page(False, 'Session capacity reached. Try again later.', 503)
-            response = RedirectResponse('/react/', status_code=303)
+            response = RedirectResponse('/workspace/' if role.startswith('workspace:') else '/react/', status_code=303)
             response.set_cookie(COOKIE, token, max_age=TTL, httponly=True, secure=request.url.scheme=='https', samesite='strict')
             return response
 
@@ -160,6 +177,12 @@ class WebAuth:
         @app.post('/signup', include_in_schema=False)
         async def signup(request: Request):
             return await submit(request, True)
+
+        if self.workspace_registration:
+            @app.get('/workspace/signup', include_in_schema=False)
+            async def workspace_signup_page():return page(True,workspace=True)
+            @app.post('/workspace/signup', include_in_schema=False)
+            async def workspace_signup(request: Request):return await submit(request,True,True)
 
         @app.post('/auth/logout', include_in_schema=False)
         async def logout(request: Request):

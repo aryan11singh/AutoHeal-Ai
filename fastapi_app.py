@@ -155,8 +155,9 @@ class TrustedScheme:
             if values==[b'https']:scope={**scope,'scheme':'https'}
         await self.app(scope,receive,send)
 
-def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False,local_web_auth=False,local_short_password=False,demo_short_viewer_password=False):
+def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,database_url=None,advisor=None,viewer_password=None,collector_password=None,oidc_config=None,trust_tls_proxy=False,local_web_auth=False,local_short_password=False,demo_short_viewer_password=False,workspace_registration=False):
     passwords={k:v for k,v in [('operator',operator_password),('viewer',viewer_password),('collector',collector_password)] if v is not None}
+    if workspace_registration and (not local_web_auth or oidc_config or local_short_password):raise ValueError('Workspace registration requires standard native web authentication.')
     if demo_short_viewer_password and (not local_web_auth or oidc_config):raise ValueError('Demo viewer passwords require native web authentication.')
     if local_short_password and (not local_web_auth or oidc_config or trust_tls_proxy or database_url):raise ValueError('Short passwords are restricted to direct loopback SQLite web mode.')
     if any(not isinstance(p,str) or len(p)<(6 if local_short_password and role=='operator' else 12) for role,p in passwords.items()):raise ValueError('Passwords must meet the configured minimum length.')
@@ -166,7 +167,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
     web=None
     if local_web_auth:
         from web_auth import WebAuth
-        web=WebAuth(db_path,database_url,passwords,local_short_password=local_short_password,demo_short_viewer_password=demo_short_viewer_password)
+        web=WebAuth(db_path,database_url,passwords,local_short_password=local_short_password,demo_short_viewer_password=demo_short_viewer_password,workspace_registration=workspace_registration)
     @asynccontextmanager
     async def lifespan(app):
         yield
@@ -176,6 +177,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
     failed_auth=WindowLimiter(10,900)
     auth_flow=WindowLimiter(20,60)
     expensive=WindowLimiter(30,60)
+    workspace_ingress=WindowLimiter(120,60)
     def limited(wait):return JSONResponse({'error':'Too many requests. Retry later.'},status_code=429,headers={'Retry-After':str(wait),'Cache-Control':'no-store'})
     @app.middleware('http')
     async def protect(request,call_next):
@@ -190,8 +192,14 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
             if wait is not None:error=limited(wait)
         web_role=web.role(request) if web else None
         if web and path!='/healthz' and not web.secure_transport(request):error=JSONResponse({'error':'Web authentication requires permitted direct transport.'},status_code=403)
+        workspace_api=path.startswith('/api/workspace/') or path in ('/workspace/','/workspace/agent')
+        workspace_agent=workspace_registration and path=='/api/workspace/telemetry' and request.method=='POST'
         if error is None and path!='/healthz' and not (oidc_config and path in auth_paths) and not (web and path in web.paths):
-            if passwords or oidc_config:
+            if workspace_agent:
+                role='workspace_agent'
+                wait=workspace_ingress.hit(peer)
+                if wait is not None:error=limited(wait)
+            elif passwords or oidc_config:
                 username=None;password=''
                 try:
                     scheme,data=request.headers.get('authorization','').split(' ',1)
@@ -211,7 +219,11 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                         error=JSONResponse({'error':'Same-origin session write required.'},status_code=403)
                 elif web:
                     role=web_role or (username if valid else 'anonymous')
-                    if error is None and not web_role and path in ('/','/react/','/react','/classic/'):error=RedirectResponse('/login',status_code=302)
+                    is_workspace=bool(web_role and web_role.startswith('workspace:'))
+                    if is_workspace and path in ('/','/react/','/react','/classic/'):error=RedirectResponse('/workspace/',status_code=302)
+                    elif is_workspace and not (workspace_api or path.startswith('/static/workspace.')):error=JSONResponse({'error':'Private workspace account cannot access the shared console.'},status_code=403)
+                    elif workspace_api and not is_workspace:error=RedirectResponse('/login',status_code=302) if role=='anonymous' and path=='/workspace/' else JSONResponse({'error':'Workspace sign-in required.'},status_code=401 if role=='anonymous' else 403)
+                    elif error is None and not web_role and path in ('/','/react/','/react','/classic/'):error=RedirectResponse('/login',status_code=302)
                     elif error is None and role=='anonymous':error=JSONResponse({'error':'Sign in required.'},status_code=401)
                     if error is None and web_role and request.method=='POST' and request.headers.get('origin')!=str(request.base_url).rstrip('/'):
                         error=JSONResponse({'error':'Same-origin session write required.'},status_code=403)
@@ -245,6 +257,9 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
     router=NativeRouter(app)
     app.state.operations=router
     register_operations(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,operator_password,database_url,advisor,passwords,oidc_config,local_web_auth=local_web_auth)
+    if workspace_registration:
+        from workspace import register_workspace_routes
+        register_workspace_routes(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,database_url)
     app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
     return app
 

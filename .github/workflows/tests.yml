@@ -92,6 +92,7 @@ jobs:
         working-directory: frontend
       - run: python react_acceptance.py
       - run: python web_auth_acceptance.py
+      - run: python workspace_acceptance.py
       - run: python native_load_acceptance.py
   dependency-security:
     runs-on: ubuntu-latest

@@ -37,6 +37,15 @@ and gateway/shared abuse controls; local login does not provide email verificati
 password recovery, MFA, or multi-worker session sharing.
 For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login. For public synthetic-data demos only, set AUTOHEAL_DEMO_SHORT_VIEWER_PASSWORD=1 to permit 6+ character self-registered viewer passwords. Operator and configured service credentials still require 12+ characters; leave this option unset for non-demo deployments.
 
+## Private operator workspaces (opt-in)
+Enable AUTOHEAL_WORKSPACE_REGISTRATION=1 with native web authentication and a private 12+ character configured operator password. On the login screen use Create operator workspace, choose a unique username, private workspace name and 12+ character password, then sign in using the new account. The legacy Create Account remains viewer-only. New workspace accounts cannot access the shared operations console.
+
+Register up to 10 server records per demo workspace; copy the one-time API key securely. Download workspace_agent.py from the authenticated workspace, install psutil on the owned server, set AUTOHEAL_SERVER_KEY privately (or enter it when prompted) and run:
+
+    python workspace_agent.py --cloud https://YOUR-SERVICE --probe http://127.0.0.1:8080/health --interval 60
+
+The agent collects local CPU/memory, probe latency and a rolling probe failure percentage. It sends only numeric metrics using HTTPS, rejects redirects, and cannot execute remote commands. Set the correct loopback health endpoint for your application. Each workspace has a private server list, telemetry, incidents and audit. Key hashes are stored, and keys can be revoked. Live observations are investigation-only. Simulations support approval, rollback testing and isolated recovery. Rolling retention: 1,000 samples, 500 audit events, up to 200 incident records. One owner per workspace; member invitations, MFA, email verification, shared production throttling and real-server recovery remain future work. Use only authorized servers and non-sensitive demo telemetry on free hosting.
+
 ## Architecture
 
 ```mermaid
