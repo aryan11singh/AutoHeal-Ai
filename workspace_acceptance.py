@@ -44,6 +44,9 @@ def run():
                 expect(page.get_by_label('Server API key')).to_be_visible()
                 expect(page.locator('#server-rows').get_by_role('cell',name='checkout')).to_be_visible()
                 page.get_by_role('button',name='Simulate fault').click()
+                expect(page.get_by_role('heading',name='Incident intelligence')).to_be_visible()
+                page.get_by_role('button',name='Investigate',exact=True).click()
+                expect(page.locator('#investigation-result')).to_contain_text('No verified resolution')
                 expect(page.get_by_role('button',name='Approve')).to_be_visible()
                 page.get_by_role('button',name='Approve').click()
                 expect(page.get_by_role('button',name='Recover',exact=True)).to_be_visible()
@@ -62,4 +65,3 @@ def run():
             thread.join(15)
             sock.close()
 if __name__=='__main__':run()
-

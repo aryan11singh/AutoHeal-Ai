@@ -15,6 +15,7 @@ class WorkspaceTests(unittest.TestCase):
             suffix=secrets.token_hex(4)
             self.assertEqual(a.get('/workspace/signup').status_code,200)
             self.assertEqual(a.get('/api/workspace/overview').status_code,401)
+            self.assertEqual(a.get('/api/workspace/intelligence').status_code,401)
             for c,n in [(a,'alpha'+suffix),(b,'beta'+suffix)]:
                 form={'username':n,'password':PW,'confirm':PW,'workspace':n}
                 self.assertEqual(c.post('/workspace/signup',data={**form,'password':'123456','confirm':'123456'},headers=ORIGIN).status_code,400)
@@ -22,6 +23,7 @@ class WorkspaceTests(unittest.TestCase):
                 self.assertEqual(c.post('/login',data={'username':n,'password':PW},headers=ORIGIN).headers['location'],'/workspace/')
                 self.assertEqual(c.get('/api/overview').status_code,403)
                 self.assertEqual(c.get('/api/workspace/overview').json()['workspace'],n)
+                self.assertEqual(c.get('/api/workspace/intelligence').json()['groups'],[])
             def post(c,path,data):return c.post('/api/workspace/'+path,json=data,headers=ORIGIN)
             self.assertEqual(a.post('/api/workspace/servers',json={'name':'bad'},headers={'Origin':'https://evil.example'}).status_code,403)
             self.assertEqual(a.get('/metrics').status_code,403)
@@ -36,10 +38,19 @@ class WorkspaceTests(unittest.TestCase):
             self.assertEqual(b.get('/api/workspace/overview').json()['logs'],[])
             self.assertEqual(post(a,'simulate',{'scenario':'cpu'}).status_code,201)
             incident=a.get('/api/workspace/overview').json()['incidents'][0]['id']
+            investigation='/api/workspace/incidents/'+incident+'/investigation'
+            self.assertEqual(b.get(investigation).status_code,404)
+            findings=a.get(investigation).json()
+            self.assertEqual(findings['investigation']['incident_id'],incident)
+            self.assertFalse(findings['postmortem']['verified_resolution'])
+            self.assertEqual(a.get('/api/workspace/overview').json()['incidents'][0]['status'],'open')
             self.assertEqual(post(b,'incidents/'+incident+'/approve',{}).status_code,404)
             self.assertEqual(post(a,'incidents/'+incident+'/recover',{}).status_code,409)
             self.assertEqual(post(a,'incidents/'+incident+'/approve',{}).status_code,200)
             self.assertEqual(post(a,'incidents/'+incident+'/recover',{}).status_code,200)
+            self.assertTrue(a.get(investigation).json()['postmortem']['verified_resolution'])
+            for _ in range(10):self.assertEqual(a.get(investigation).status_code,200)
+            self.assertEqual(a.get(investigation).status_code,429)
             self.assertEqual(b.get('/api/workspace/overview').json()['incidents'],[])
             with TestClient(app,base_url='https://testserver',follow_redirects=False) as agent:
                 data={'cpu':98.,'memory':97.,'latency':1000.,'errors':10.}
@@ -60,4 +71,3 @@ class WorkspaceTests(unittest.TestCase):
     @unittest.skipUnless(os.getenv('AUTOHEAL_TEST_POSTGRES_URL'),'Disposable PostgreSQL unavailable')
     def test_postgres(self):
         self.exercise(Path('unused.db'),os.environ['AUTOHEAL_TEST_POSTGRES_URL'])
-

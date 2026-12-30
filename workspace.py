@@ -34,11 +34,13 @@ def digest(key):
     return hashlib.sha256(key.encode()).hexdigest()
 
 
-def register_workspace_routes(router, request, g, jsonify, file_response, db_path, database_url):
+def register_workspace_routes(router, request, g, jsonify, file_response, db_path, database_url, advisor=None):
     store = Store(db_path, database_url)
     model, report = trained_model()
     writes = WindowLimiter(30, 60)
     ingestion = WindowLimiter(3, 60)
+    narration_limit = WindowLimiter(2, 60)
+    investigation_limit = WindowLimiter(12, 60)
     with store.connect() as db:
         for statement in SCHEMA:
             db.execute(statement)
@@ -197,6 +199,34 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
         if not row:return error('Incident not found.',404)
         if not row['scenario']:return error('Live observations have no automatic repair plan.',409)
         return jsonify(repair_plan(row['scenario'],json.loads(row['state'])))
+
+    @router.get('/api/workspace/intelligence')
+    def intelligence():
+        from workspace_intelligence import correlate
+        workspace=wid()
+        if not workspace:return error('Workspace sign-in required.',403)
+        with store.connect() as db:
+            rows=[dict(r) for r in db.execute('SELECT id,server_id,created,title,status,scenario FROM workspace_incidents WHERE workspace_id=? ORDER BY created DESC,id DESC LIMIT 200',(workspace,))]
+        return jsonify(groups=correlate(rows),note='Advisory grouping of open real-server alerts with the same title in a ten-minute window; no incident is merged or closed.')
+
+    @router.get('/api/workspace/incidents/<ident>/investigation')
+    def investigation(ident):
+        from workspace_intelligence import investigate,postmortem,narrate
+        workspace=wid()
+        if not workspace:return error('Workspace sign-in required.',403)
+        if not ID.fullmatch(ident):return error('Incident not found.',404)
+        if investigation_limit.hit(workspace) is not None:return error('Investigation rate limit reached. Try again shortly.',429)
+        with store.connect() as db:
+            incident=db.execute('SELECT id,server_id,created,title,recommendation,status,scenario FROM workspace_incidents WHERE id=? AND workspace_id=?',(ident,workspace)).fetchone()
+            if not incident:return error('Incident not found.',404)
+            incident=dict(incident)
+            samples=[{**dict(r),'payload':json.loads(r['payload'])} for r in db.execute('SELECT id,server_id,received,payload,anomaly FROM workspace_samples WHERE workspace_id=? AND server_id=? AND received<=? ORDER BY received DESC,id DESC LIMIT 50',(workspace,incident['server_id'],incident['created']))] if incident['server_id'] and not incident['scenario'] else []
+            logs=[{**dict(r),'summary':json.loads(r['summary'])} for r in db.execute('SELECT received,summary FROM workspace_log_batches WHERE workspace_id=? AND received<=? ORDER BY received DESC,id DESC LIMIT 30',(workspace,incident['created']))]
+        result=investigate(incident,samples,logs,model)
+        if advisor is not None and os.getenv('AUTOHEAL_WORKSPACE_LLM')=='1':
+            result['narration']=dict(status='rate_limited') if narration_limit.hit(workspace) is not None else narrate(result,advisor)
+        else:result['narration']=narrate(result,None)
+        return jsonify(investigation=result,postmortem=postmortem(incident,result))
 
     @router.post('/api/workspace/incidents/<ident>/<action>')
     def transition(ident,action):

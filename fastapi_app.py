@@ -260,6 +260,6 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
     register_operations(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,operator_password,database_url,advisor,passwords,oidc_config,local_web_auth=local_web_auth)
     if workspace_registration:
         from workspace import register_workspace_routes
-        register_workspace_routes(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,database_url)
+        register_workspace_routes(router,RequestProxy(),RoleProxy(),jsonify,file_response,db_path,database_url,advisor=advisor)
     app.mount('/static',StaticFiles(directory=BASE/'static'),name='static')
     return app

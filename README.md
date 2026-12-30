@@ -2,11 +2,11 @@
 
 **Intelligent AIOps platform for anomaly detection, incident investigation and controlled software recovery.**
 
-[![CI and staging](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml) ![Release](https://img.shields.io/badge/release-v15-2563eb) ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688) ![React](https://img.shields.io/badge/frontend-React-149eca) ![PyTorch](https://img.shields.io/badge/ML-PyTorch-ee4c2c)
+[![CI and staging](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml/badge.svg?branch=release/v20-intelligence)](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml) ![Release](https://img.shields.io/badge/release-v20-2563eb) ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688) ![React](https://img.shields.io/badge/frontend-React-149eca) ![PyTorch](https://img.shields.io/badge/ML-PyTorch-ee4c2c)
 
 AutoHeal AI combines application telemetry, machine learning, deep learning, incident investigation and human-approved recovery. It helps operators detect abnormal behavior, inspect evidence, estimate next-sample failure risk and validate an isolated repair. AI output has no authority to execute arbitrary code or approve recovery.
 
-**Release status:** v15 Enterprise-oriented staging release. [Verified main-branch CI: 8/8 checks passed](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52258134721). This is not independent production certification.
+**Release status:** v20 workspace intelligence release. [Previously verified v19 CI: 8/8 jobs passed](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52701870722). See this branch’s CI badge for v20 validation. This is not independent production certification.
 
 ## Features
 
@@ -44,6 +44,18 @@ Register up to 10 server records per demo workspace; copy the one-time API key s
     python workspace_agent.py --cloud https://YOUR-SERVICE --probe http://127.0.0.1:8080/health --interval 60
 
 The default agent collects local CPU/memory, probe latency and a rolling probe failure percentage, sends numeric metrics using HTTPS and rejects redirects. Optional v19 recovery is separately opt-in. Set the correct loopback health endpoint for your application. Each workspace has a private server list, telemetry, incidents and audit. Key hashes are stored, and keys can be revoked. Live observations are investigation-only. Simulations support approval, rollback testing and isolated recovery. Rolling retention: 1,000 samples, 500 audit events, up to 200 incident records. Each workspace has one owner and optional invited members. Email verification, shared production throttling, independent security review and external production validation remain future work. Use only authorized servers and non-sensitive demo telemetry on free hosting.
+
+## v20 workspace intelligence
+
+In a private operator workspace, select **Investigate** on an incident. The read-only report includes:
+
+- Recent same-server telemetry (within 30 minutes), workspace-level aggregate log patterns (within one hour), and retrieved built-in troubleshooting runbooks. Context is advisory, not proven root cause. Raw log messages are neither retrieved nor sent to the advisor.
+- Isolation Forest one-feature reference sensitivity using synthetic training centers: a change in its decision score after substituting one feature. This is **not SHAP**, calibrated probability, or causal proof.
+- Related unresolved real-server alerts with matching titles within a ten-minute window. Correlation does not merge or change incidents.
+- An observe/diagnose/recommend/validate investigation workflow and a factual postmortem. Verified resolution is limited to recorded successful isolated simulation recovery; remote jobs retain their separate recovery history.
+- Optional retrieval-grounded local Ollama narration: set `AUTOHEAL_WORKSPACE_LLM=1` alongside the existing `AUTOHEAL_OLLAMA_MODEL` and permitted local/Compose endpoint. Only bounded numeric telemetry, allowlisted patterns and curated runbook guidance are passed to the advisor. Model output is untrusted read-only text and cannot approve or execute recovery. If disabled, unavailable or rate-limited, deterministic investigation still works.
+
+The default free-hosted configuration requires no LLM, vector database, additional cloud service or new credentials. The feature is a bounded evidence workflow, not an autonomous agent with arbitrary tools. User-uploaded knowledge documents, true SHAP, external production validation, and continuous retraining are separate future work.
 
 ## v19 workspace recovery and team access (staged)
 
