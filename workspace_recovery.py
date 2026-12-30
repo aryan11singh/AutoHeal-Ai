@@ -21,6 +21,7 @@ def register_recovery_routes(router,request,jsonify,store,wid,locked,audit,limit
             action TEXT NOT NULL, status TEXT NOT NULL, created BIGINT NOT NULL,
             expires BIGINT NOT NULL, lease_hash TEXT, lease_expires BIGINT)""")
         db.execute('CREATE INDEX IF NOT EXISTS recovery_jobs_scope ON workspace_recovery_jobs(workspace_id,server_id,created)')
+        db.execute('CREATE TABLE IF NOT EXISTS workspace_recovery_policies (workspace_id TEXT NOT NULL, server_id TEXT NOT NULL, enabled INTEGER NOT NULL, cooldown_seconds INTEGER NOT NULL, PRIMARY KEY(workspace_id,server_id))')
     polls=WindowLimiter(15,60)
     enabled=os.getenv("AUTOHEAL_REMOTE_RECOVERY")=="1"
     def authorized():return enabled and role().endswith(":mfa") and ":member:" not in role()
@@ -45,6 +46,29 @@ def register_recovery_routes(router,request,jsonify,store,wid,locked,audit,limit
             expire(db,w)
             rows=[dict(r) for r in db.execute('SELECT id,server_id,action,status,created,expires FROM workspace_recovery_jobs WHERE workspace_id=? ORDER BY created DESC,id DESC LIMIT 200',(w,))]
         return jsonify(jobs=rows)
+    @router.get('/api/workspace/recovery/policy')
+    def recovery_policy():
+        w=wid()
+        if not w:return error('Workspace sign-in required.',403)
+        with store.connect() as db:
+            policies=[dict(r) for r in db.execute('SELECT server_id,enabled,cooldown_seconds FROM workspace_recovery_policies WHERE workspace_id=?',(w,))]
+        return jsonify(policies=policies)
+    @router.post('/api/workspace/recovery/policy')
+    def set_policy():
+        w=wid()
+        if not w or not authorized():return error('Remote recovery requires enabled service and MFA owner session.',403)
+        if limited(w):return error('Too many requests.',429)
+        p=request.get_json()
+        if not isinstance(p,dict) or set(p)!={'server_id','enabled','cooldown_seconds'} or not isinstance(p['server_id'],str) or not ID.fullmatch(p['server_id']) or type(p['enabled']) is not bool or type(p['cooldown_seconds']) is not int or not 0<=p['cooldown_seconds']<=3600:return error('Invalid recovery policy.',400)
+        with store.connect() as db:
+            if not locked(db,w):return error('Workspace not found.',404)
+            if not db.execute('SELECT id FROM workspace_servers WHERE id=? AND workspace_id=? AND revoked=0',(p['server_id'],w)).fetchone():return error('Server not found.',404)
+            expire(db,w)
+            if db.execute("SELECT id FROM workspace_recovery_jobs WHERE workspace_id=? AND server_id=? AND status='claimed'",(w,p['server_id'])).fetchone():return error('Wait for running recovery to finish.',409)
+            db.execute('INSERT INTO workspace_recovery_policies VALUES(?,?,?,?) ON CONFLICT(workspace_id,server_id) DO UPDATE SET enabled=excluded.enabled,cooldown_seconds=excluded.cooldown_seconds',(w,p['server_id'],int(p['enabled']),p['cooldown_seconds']))
+            db.execute("UPDATE workspace_recovery_jobs SET status='expired' WHERE workspace_id=? AND server_id=? AND status IN ('proposed','approved')",(w,p['server_id']))
+            audit(db,w,'recovery_policy_updated','Recovery policy updated for '+p['server_id'])
+        return jsonify(status='updated')
     @router.post('/api/workspace/recovery/jobs')
     def propose():
         w=wid()
@@ -59,6 +83,10 @@ def register_recovery_routes(router,request,jsonify,store,wid,locked,audit,limit
             server=db.execute('SELECT id FROM workspace_servers WHERE id=? AND workspace_id=? AND revoked=0',(p['server_id'],w)).fetchone()
             if not server:return error('Server not found.',404)
             expire(db,w)
+            policy=db.execute('SELECT enabled,cooldown_seconds FROM workspace_recovery_policies WHERE workspace_id=? AND server_id=?',(w,server['id'])).fetchone()
+            if policy:
+                if not policy['enabled']:return error('Recovery disabled by server policy.',409)
+                if policy['cooldown_seconds'] and db.execute("SELECT id FROM workspace_recovery_jobs WHERE workspace_id=? AND server_id=? AND status='succeeded' AND created>?",(w,server['id'],int(time.time())-policy['cooldown_seconds'])).fetchone():return error('Recovery cooldown is active.',409)
             if db.execute("SELECT id FROM workspace_recovery_jobs WHERE workspace_id=? AND server_id=? AND status IN ('proposed','approved','claimed','unknown','rolled_back')",(w,server['id'])).fetchone():
                 return error('Active, unknown, or rolled-back execution requires administrator investigation and re-enrollment.',409)
             if db.execute('SELECT count(*) n FROM workspace_recovery_jobs WHERE workspace_id=?',(w,)).fetchone()['n']>=200:return error('Job history limit reached.',409)

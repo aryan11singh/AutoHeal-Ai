@@ -15,6 +15,7 @@ from storage import Store
 from security_controls import WindowLimiter
 from workspace_mfa import MFA
 import workspace_team
+import workspace_security
 
 COOKIE = 'autoheal_web'
 TTL = 1800
@@ -33,7 +34,7 @@ def render_page(signup=False, message='', status=200, minimum=12, workspace=Fals
     alternate = '<a href="/login">Sign in</a>' if signup else '<a href="/signup">Create an account</a>'
     maximum = 256
     workspace_field = '<label for="workspace">Workspace name</label><input id="workspace" name="workspace" maxlength="80" required>' if workspace else ''
-    workspace_link = '<p class="foot"><a href="/workspace/signup">Create operator workspace</a></p>' if workspace_enabled and not workspace else ''
+    workspace_link = '<p class="foot"><a href="/workspace/signup">Create operator workspace</a></p><p class="foot"><a href="/workspace/recover-account">Recover workspace account</a></p>' if workspace_enabled and not workspace else ''
     confirm = f'<label for="confirm">Confirm password</label><input id="confirm" name="confirm" type="password" autocomplete="new-password" minlength="{minimum}" maxlength="{maximum}" required>' if signup else ''
     note = 'New accounts have read-only viewer access.' if signup else 'Use your operator credentials or registered viewer account.'
     if not signup and workspace_enabled:note='Sign in with your operator workspace, administrator or viewer account.'
@@ -53,7 +54,7 @@ class WebAuth:
         self.store = Store(path, database_url)
         self.passwords = passwords
         self.workspace_registration = workspace_registration
-        self.paths = set(self.paths) | ({'/workspace/signup','/workspace/join'} if workspace_registration else set())
+        self.paths = set(self.paths) | ({'/workspace/signup','/workspace/join','/workspace/recover-account'} if workspace_registration else set())
         self.local_short_password = local_short_password
         self.minimum = 6 if local_short_password or demo_short_viewer_password else 12
         with self.store.connect() as db:
@@ -61,6 +62,8 @@ class WebAuth:
             db.execute('CREATE TABLE IF NOT EXISTS workspace_accounts (username TEXT PRIMARY KEY, workspace_id TEXT UNIQUE NOT NULL, workspace_name TEXT NOT NULL)')
         self.mfa = MFA(self.store) if workspace_registration else None
         workspace_team.initialize(self.store)
+        if workspace_registration:workspace_security.initialize(self.store)
+        self.recovery_attempts=WindowLimiter(5,900)
         self.sessions = {}
         self.lock = Lock()
         self.attempts = WindowLimiter(10, 60)
@@ -82,10 +85,11 @@ class WebAuth:
                 db.execute('INSERT INTO workspace_accounts(username,workspace_id,workspace_name) VALUES(?,?,?)',(name,secrets.token_hex(16),workspace))
             return added
 
-    def authenticate(self, name, password, otp=''):
+    def authenticate(self, name, password, otp='', session=False):
+        def result(role,marker=None):return (role,marker) if session and role else role
         if len(password) < self.minimum:return None
         if name in ('operator', 'viewer') and name in self.passwords:
-            return name if hmac.compare_digest(password.encode(), self.passwords[name].encode()) else None
+            return result(name) if hmac.compare_digest(password.encode(), self.passwords[name].encode()) else None
         with self.store.connect() as db:
             row = db.execute('SELECT u.salt,u.password_hash,w.workspace_id FROM web_users AS u LEFT JOIN workspace_accounts AS w ON w.username=u.username WHERE u.username=?', (name,)).fetchone()
         digest = hash_password(password, row['salt'] if row else self.dummy_salt)
@@ -93,13 +97,16 @@ class WebAuth:
         if row['workspace_id']:
             if not self.workspace_registration or len(password)<12:return None
             if self.mfa.active(name):
-                return 'workspace:'+row['workspace_id']+':mfa' if self.mfa.verify(name,otp) else None
-            return 'workspace:'+row['workspace_id']
+                return result('workspace:'+row['workspace_id']+':mfa',row['password_hash']) if self.mfa.verify(name,otp,expected_hash=row['password_hash']) else None
+            return result('workspace:'+row['workspace_id'],row['password_hash'])
         with self.store.connect() as db:
             member=db.execute('SELECT workspace_id,role,revoked FROM workspace_members WHERE username=?',(name,)).fetchone()
         if member:
-            return 'workspace:'+member['workspace_id']+':member:'+name+':'+member['role'] if self.workspace_registration and not member['revoked'] and len(password)>=12 else None
-        return 'viewer'
+            if not self.workspace_registration or member['revoked'] or len(password)<12:return None
+            verified=self.mfa.active(name)
+            if verified and not self.mfa.verify(name,otp,expected_hash=row['password_hash']):return None
+            return result('workspace:'+member['workspace_id']+':member:'+name+(':mfa' if verified else '')+':'+member['role'],row['password_hash'])
+        return result('viewer')
 
     def role(self, request):
         token=request.cookies.get(COOKIE,'')
@@ -112,14 +119,14 @@ class WebAuth:
         if role.startswith('workspace:') and self.mfa:
             wid=role.split(':')[1]
             with self.store.connect() as db:
-                if ':member:' in role:
-                    _,_,_,name,kind=role.split(':')
-                    member=db.execute('SELECT role,revoked FROM workspace_members WHERE username=? AND workspace_id=?',(name,wid)).fetchone()
-                    valid=bool(member and not member['revoked'] and member['role']==kind)
-                else:
-                    owner=db.execute('SELECT username FROM workspace_accounts WHERE workspace_id=?',(wid,)).fetchone()
-                    valid=bool(owner)
-            if valid and ':member:' not in role:valid=not self.mfa.active(owner['username']) or role.endswith(':mfa')
+                user=workspace_security.principal(db,role)
+                valid=bool(user and record[2] and hmac.compare_digest(record[2],user['password_hash']))
+                if valid and ':member:' in role:
+                    member=db.execute('SELECT role FROM workspace_members WHERE username=? AND workspace_id=? AND revoked=0',(user['username'],wid)).fetchone()
+                    valid=bool(member and member['role']==role.split(':')[-1])
+            if valid:
+                active=self.mfa.active(user['username'])
+                valid=active==workspace_security.mfa_session(role)
         with self.lock:
             if valid and self.sessions.get(token)==record and record[1]>time.monotonic():return role
             self.sessions.pop(token,None)
@@ -129,14 +136,14 @@ class WebAuth:
         with self.lock:
             self.sessions.pop(request.cookies.get(COOKIE, ''), None)
 
-    def issue(self, role):
+    def issue(self, role, marker=None):
         with self.lock:
             now = time.monotonic()
             self.sessions = {key: value for key, value in self.sessions.items() if value[1] > now}
             if len(self.sessions) >= 4096:
                 return None
             token = secrets.token_urlsafe(32)
-            self.sessions[token] = (role, now + TTL)
+            self.sessions[token] = (role, now + TTL, marker)
             return token
 
     def routes(self, app):
@@ -196,11 +203,12 @@ class WebAuth:
                 if not await run_in_threadpool(self.register, name, password, workspace_name):
                     return form('Account could not be created. Choose another username.',400)
                 return RedirectResponse('/login', status_code=303)
-            role = await run_in_threadpool(self.authenticate, name, password, values.get('otp',[''])[0])
-            if not role:
+            authenticated = await run_in_threadpool(self.authenticate, name, password, values.get('otp',[''])[0],True)
+            if not authenticated:
                 return page(False, 'Invalid username or password.', 401)
+            role,marker=authenticated
             self.revoke(request)
-            token = self.issue(role)
+            token = self.issue(role,marker)
             if token is None:
                 return page(False, 'Session capacity reached. Try again later.', 503)
             response = RedirectResponse('/workspace/' if role.startswith('workspace:') else '/react/', status_code=303)
@@ -216,6 +224,31 @@ class WebAuth:
             return await submit(request, True)
 
         if self.workspace_registration:
+            def recovery_page(message='',status=200):
+                return HTMLResponse("""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Workspace account recovery</title><body style="font:16px system-ui;max-width:420px;margin:4em auto;padding:16px;background:#131d2d;color:#edf3ff"><h1>Recover workspace account</h1><p>Use a previously saved recovery code. A successful reset invalidates all codes, old sessions and MFA enrollment. Set up MFA again after signing in.</p>"""+('<p role="status">'+escape(message)+'</p>' if message else '')+"""<form method="post" action="/workspace/recover-account" style="display:grid;gap:12px"><label>Username<input name="username" required maxlength="64" autocomplete="username"></label><label>Recovery code<input name="code" required maxlength="32" autocomplete="off"></label><label>New password<input name="password" type="password" minlength="12" maxlength="256" required autocomplete="new-password"></label><label>Confirm password<input name="confirm" type="password" minlength="12" maxlength="256" required autocomplete="new-password"></label><button>Reset account</button></form><p><a style="color:#79d1f4" href="/login">Sign in</a></p></body></html>""",status_code=status)
+            @app.get('/workspace/recover-account',include_in_schema=False)
+            async def recovery_get():return recovery_page()
+            @app.post('/workspace/recover-account',include_in_schema=False)
+            async def recovery_post(request:Request):
+                if request.headers.get('origin')!=str(request.base_url).rstrip('/') or request.headers.get('sec-fetch-site')=='cross-site':return recovery_page('Same-origin form required.',403)
+                peer=request.client.host if request.client else 'unknown'
+                if self.recovery_attempts.hit(peer) is not None:return recovery_page('Too many attempts.',429)
+                if request.headers.get('content-type','').split(';',1)[0]!='application/x-www-form-urlencoded':return recovery_page('Invalid form.',415)
+                body=bytearray()
+                async for chunk in request.stream():
+                    body.extend(chunk)
+                    if len(body)>4096:return recovery_page('Form too large.',413)
+                try:
+                    values=parse_qs(body.decode('utf-8'),strict_parsing=True,keep_blank_values=True,max_num_fields=4,errors='strict')
+                    if set(values)!={'username','code','password','confirm'} or any(len(v)!=1 for v in values.values()):raise ValueError()
+                    name=values['username'][0].strip().lower();code=values['code'][0];password=values['password'][0]
+                    if password!=values['confirm'][0]:raise ValueError()
+                except (ValueError,UnicodeError):return recovery_page('Invalid recovery details.',400)
+                if not await run_in_threadpool(workspace_security.reset_account,self.store,name,code,password,hash_password):return recovery_page('Invalid recovery details.',400)
+                self.revoke(request)
+                response=recovery_page('Account reset. Sign in with the new password and enroll MFA again.')
+                response.delete_cookie(COOKIE,httponly=True,secure=request.url.scheme=='https',samesite='strict')
+                return response
             @app.get('/workspace/join',include_in_schema=False)
             async def join_get():return join_page()
             @app.post('/workspace/join',include_in_schema=False)

@@ -260,3 +260,38 @@ jobs:
       - name: Tear down disposable stack
         if: always()
         run: docker compose -f compose.yaml -f compose.asgi.yaml -f compose.llm.yaml down --volumes
+
+  kubernetes-staging:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: helm/kind-action@v1
+        with:
+          cluster_name: autoheal-ci
+      - name: Build and load ASGI image
+        run: |
+          docker build -f Dockerfile.asgi -t autoheal:staging .
+          kind load docker-image autoheal:staging --name autoheal-ci
+      - name: Apply disposable staging and verify service
+        shell: bash
+        run: |
+          set -euo pipefail
+          pw="$(openssl rand -hex 24)"
+          echo "::add-mask::$pw"
+          kubectl create secret generic autoheal-credentials --from-literal=password="$pw"
+          kubectl apply -f deployment/kubernetes.yml
+          kubectl rollout status deployment/autoheal --timeout=180s
+          kubectl port-forward svc/autoheal 15050:5050 > /tmp/autoheal-kube-forward.log 2>&1 &
+          pf=$!
+          trap 'kill "$pf" 2>/dev/null || true' EXIT
+          for n in $(seq 1 20); do
+            if curl --fail --silent --max-time 5 'http://127.0.0.1:15050/healthz?ready=1'; then exit 0; fi
+            sleep 2
+          done
+          kubectl get pods
+          kubectl logs deployment/autoheal --tail=50
+          exit 1
+      - name: Cleanup
+        if: always()
+        run: kind delete cluster --name autoheal-ci

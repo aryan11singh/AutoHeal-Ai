@@ -1,0 +1,68 @@
+# Disposable single-replica staging only. Create autoheal-credentials Secret first.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: autoheal
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: autoheal}
+  template:
+    metadata:
+      labels: {app: autoheal}
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: autoheal
+          image: autoheal:staging
+          imagePullPolicy: Never
+          ports: [{containerPort: 5050}]
+          env:
+            - name: AUTOHEAL_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: autoheal-credentials, key: password}
+            - name: AUTOHEAL_DB
+              value: /data/autoheal.db
+            - name: AUTOHEAL_WEB_AUTH
+              value: "1"
+            - name: AUTOHEAL_WORKSPACE_REGISTRATION
+              value: "1"
+            - name: AUTOHEAL_REMOTE_RECOVERY
+              value: "0"
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: ["ALL"]}
+          resources:
+            requests: {cpu: "250m", memory: "350Mi"}
+            limits: {cpu: "2", memory: "1Gi"}
+          readinessProbe:
+            httpGet: {path: "/healthz?ready=1", port: 5050}
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 4
+            failureThreshold: 12
+          livenessProbe:
+            httpGet: {path: /healthz, port: 5050}
+            initialDelaySeconds: 30
+            periodSeconds: 15
+            timeoutSeconds: 4
+          volumeMounts:
+            - {name: state, mountPath: /data}
+      volumes:
+        - name: state
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: autoheal
+spec:
+  selector: {app: autoheal}
+  ports: [{port: 5050, targetPort: 5050}]
+  type: ClusterIP

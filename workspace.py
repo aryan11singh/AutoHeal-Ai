@@ -6,6 +6,7 @@ import re
 import secrets
 from storage import Store
 from security_controls import WindowLimiter
+from workspace_security import mfa_session
 from app import BASE, SCENARIOS, FEATURES, now, trained_model, validate_metrics, diagnosis
 from intelligence import log_triage
 from sandbox_service import initial_state, repair_plan, execute_plan
@@ -105,7 +106,7 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
             incidents=[dict(r) for r in db.execute('SELECT id,server_id,created,title,recommendation,status,scenario FROM workspace_incidents WHERE workspace_id=? ORDER BY created DESC,id DESC LIMIT 200',(workspace,))]
             history=[dict(r) for r in db.execute('SELECT received,action,detail FROM workspace_audit WHERE workspace_id=? ORDER BY received DESC,id DESC LIMIT 50',(workspace,))]
             logs=[{**dict(r),'summary':json.loads(r['summary'])} for r in db.execute('SELECT received,summary FROM workspace_log_batches WHERE workspace_id=? ORDER BY received DESC,id DESC LIMIT 30',(workspace,))]
-        return jsonify(is_owner=':member:' not in g.role,mfa_verified=g.role.endswith(':mfa'),remote_enabled=os.getenv('AUTOHEAL_REMOTE_RECOVERY')=='1',logs=logs,workspace=account['workspace_name'],username=g.role.split(':')[3] if ':member:' in g.role else account['username'],role=g.role.split(':')[-1] if ':member:' in g.role else 'operator',servers=servers,samples=samples,incidents=incidents,audit=history,model=report)
+        return jsonify(is_owner=':member:' not in g.role,mfa_verified=mfa_session(g.role),remote_enabled=os.getenv('AUTOHEAL_REMOTE_RECOVERY')=='1',logs=logs,workspace=account['workspace_name'],username=g.role.split(':')[3] if ':member:' in g.role else account['username'],role=g.role.split(':')[-1] if ':member:' in g.role else 'operator',servers=servers,samples=samples,incidents=incidents,audit=history,model=report)
 
     @router.post('/api/workspace/servers')
     def create_server():
@@ -138,6 +139,23 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
             audit(db,workspace,'key_revoked',row['name'])
         return jsonify(status='revoked')
 
+    @router.post('/api/workspace/servers/<ident>/rotate')
+    def rotate_server(ident):
+        w=wid()
+        if not w or ':member:' in g.role:return error('Owner access required.',403)
+        if not ID.fullmatch(ident):return error('Server not found.',404)
+        if limited(w):return error('Too many requests.',429)
+        if request.get_json()!={}:return error('Unexpected fields.',400)
+        key='ah_'+secrets.token_urlsafe(32)
+        with store.connect() as db:
+            if not locked(db,w):return error('Workspace not found.',404)
+            row=db.execute('SELECT name FROM workspace_servers WHERE id=? AND workspace_id=? AND revoked=0',(ident,w)).fetchone()
+            if not row:return error('Server not found.',404)
+            if db.execute("SELECT id FROM workspace_recovery_jobs WHERE workspace_id=? AND server_id=? AND status IN ('proposed','approved','claimed')",(w,ident)).fetchone():return error('Resolve pending recovery jobs before rotating this key.',409)
+            db.execute('UPDATE workspace_servers SET key_hash=?,last_seen=NULL WHERE id=? AND workspace_id=?',(digest(key),ident,w))
+            audit(db,w,'key_rotated',row['name'])
+        return jsonify(id=ident,name=row['name'],api_key=key)
+
     @router.post('/api/workspace/telemetry')
     def telemetry():
         header=request.headers.get('authorization','')
@@ -154,7 +172,7 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
             workspace=row['workspace_id']; server=row['id']
             if ingestion.hit(server) is not None:return error('Telemetry rate limit reached.',429)
             if not locked(db,workspace):return error('Valid server key required.',401)
-            active=db.execute('SELECT id FROM workspace_servers WHERE id=? AND workspace_id=? AND revoked=0',(server,workspace)).fetchone()
+            active=db.execute('SELECT id FROM workspace_servers WHERE id=? AND workspace_id=? AND key_hash=? AND revoked=0',(server,workspace,digest(key))).fetchone()
             if not active:return error('Valid server key required.',401)
             result=sample(db,workspace,server,values)
             db.execute('UPDATE workspace_servers SET last_seen=? WHERE id=? AND workspace_id=?',(now(),server,workspace))
@@ -259,28 +277,29 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
     from web_auth import hash_password
     import hmac
     mfa=MFA(store)
-    def mfa_owner(password):
+    from workspace_security import principal, issue_codes, mfa_session
+    def mfa_principal(password):
         w=wid()
-        if not w or ':member:' in g.role or not isinstance(password,str) or not 12<=len(password)<=256:return None
+        if not w or not isinstance(password,str) or not 12<=len(password)<=256:return None
         with store.connect() as db:
-            row=db.execute('SELECT u.username,u.salt,u.password_hash FROM web_users u JOIN workspace_accounts a ON a.username=u.username WHERE a.workspace_id=?',(w,)).fetchone()
-        return row['username'] if row and hmac.compare_digest(row['password_hash'],hash_password(password,row['salt'])) else None
+            row=principal(db,g.role)
+        return row if row and hmac.compare_digest(row['password_hash'],hash_password(password,row['salt'])) else None
     @router.get('/api/workspace/mfa/status')
     def mfa_status():
         w=wid()
         if not w:return error('Workspace sign-in required.',403)
         with store.connect() as db:
-            row=db.execute('SELECT username FROM workspace_accounts WHERE workspace_id=?',(w,)).fetchone()
-        return jsonify(available=bool(mfa.cipher),enabled=bool(row and mfa.active(row['username'])))
+            row=principal(db,g.role)
+        return jsonify(available=bool(mfa.cipher),enabled=bool(row and mfa.active(row['username'])),verified=mfa_session(g.role))
     @router.post('/api/workspace/mfa/start')
     def mfa_start():
         w=wid()
         if not w:return error('Workspace sign-in required.',403)
         if limited(w):return error('Too many requests.',429)
         p=request.get_json()
-        owner=mfa_owner(p.get('password')) if isinstance(p,dict) and set(p)=={'password'} else None
-        if not owner:return error('Invalid password.',403)
-        secret=mfa.prepare(owner)
+        name=mfa_principal(p.get('password')) if isinstance(p,dict) and set(p)=={'password'} else None
+        if not name:return error('Invalid password.',403)
+        secret=mfa.prepare(name['username'],expected_hash=name['password_hash'])
         if not secret:return error('MFA unavailable or already enabled.',409)
         return jsonify(secret=secret)
     @router.post('/api/workspace/mfa/confirm')
@@ -289,8 +308,22 @@ def register_workspace_routes(router, request, g, jsonify, file_response, db_pat
         if not w:return error('Workspace sign-in required.',403)
         if limited(w):return error('Too many requests.',429)
         p=request.get_json()
-        owner=mfa_owner(p.get('password')) if isinstance(p,dict) and set(p)=={'password','code'} else None
-        if not owner or not mfa.verify(owner,p['code'],enroll=True):return error('Invalid or expired MFA proof.',403)
+        name=mfa_principal(p.get('password')) if isinstance(p,dict) and set(p)=={'password','code'} else None
+        if not name or not mfa.verify(name['username'],p['code'],enroll=True,expected_hash=name['password_hash']):return error('Invalid or expired MFA proof.',403)
         return jsonify(enabled=True,sign_in_again=True)
+    @router.post('/api/workspace/security/recovery-codes')
+    def recovery_codes():
+        w=wid()
+        if not w or not mfa_session(g.role):return error('MFA verified sign-in required.',403)
+        if limited(w):return error('Too many requests.',429)
+        p=request.get_json()
+        if not isinstance(p,dict) or set(p)!={'password'}:return error('Current password required.',400)
+        codes=issue_codes(store,g.role,p['password'],hash_password)
+        if not codes:return error('Invalid password or MFA session.',403)
+        with store.connect() as db:
+            if locked(db,w):audit(db,w,'recovery_codes_rotated','Account recovery codes generated.')
+        return jsonify(codes=codes)
+    from workspace_operations import register_operations_routes
+    register_operations_routes(router,request,jsonify,store,wid,locked,audit)
     from workspace_recovery import register_recovery_routes
     register_recovery_routes(router,request,jsonify,store,wid,locked,audit,limited,lambda:g.role)

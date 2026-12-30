@@ -24,6 +24,11 @@ class RemoteRecoveryTests(unittest.TestCase):
                 s=post(a,'servers',{'name':'owned'}).json()
                 key={'Authorization':'Bearer '+s['api_key']}
                 p={'server_id':s['id'],'action':'restart'}
+                policy={'server_id':s['id'],'enabled':False,'cooldown_seconds':60}
+                self.assertEqual(post(b,'recovery/policy',policy).status_code,404)
+                self.assertEqual(post(a,'recovery/policy',policy).status_code,200)
+                self.assertEqual(post(a,'recovery/jobs',p).status_code,409)
+                self.assertEqual(post(a,'recovery/policy',{**policy,'enabled':True,'cooldown_seconds':0}).status_code,200)
                 self.assertEqual(post(a,'recovery/jobs',{**p,'command':'shell'}).status_code,400)
                 self.assertEqual(post(b,'recovery/jobs',p).status_code,404)
                 job=post(a,'recovery/jobs',p)

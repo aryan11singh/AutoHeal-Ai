@@ -1,4 +1,4 @@
-"""Opt-in TOTP for workspace owners with encrypted secrets and replay protection."""
+"""Opt-in TOTP for workspace accounts with encrypted secrets and replay protection."""
 import base64
 import hashlib
 import hmac
@@ -26,16 +26,23 @@ class MFA:
         with self.store.connect() as db:
             row=db.execute('SELECT active FROM workspace_mfa WHERE username=?',(username,)).fetchone()
             return bool(row and row['active'])
-    def prepare(self,username):
+    def _credential_current(self,db,username,expected_hash):
+        if expected_hash is None:return True
+        db.execute("UPDATE web_users SET salt=salt WHERE username=?",(username,))
+        row=db.execute("SELECT password_hash FROM web_users WHERE username=?",(username,)).fetchone()
+        return bool(row and hmac.compare_digest(row["password_hash"],expected_hash))
+    def prepare(self,username,expected_hash=None):
         if not self.cipher:return None
         secret=base64.b32encode(secrets.token_bytes(20)).decode().rstrip('=')
         encrypted=self.cipher.encrypt(secret.encode()).decode()
         with self.store.connect() as db:
+            if not self._credential_current(db,username,expected_hash):return None
             added=db.execute('INSERT INTO workspace_mfa VALUES(?,?,?,?,?) ON CONFLICT(username) DO UPDATE SET secret=excluded.secret,expires=excluded.expires,last_step=-1 WHERE workspace_mfa.active=0',(username,encrypted,0,int(time.time())+600,-1)).rowcount
             return secret if added else None
-    def verify(self,username,code,enroll=False):
+    def verify(self,username,code,enroll=False,expected_hash=None):
         if not self.cipher or not isinstance(code,str) or not re.fullmatch(r'[0-9]{6}',code):return False
         with self.store.connect() as db:
+            if not self._credential_current(db,username,expected_hash):return False
             row=db.execute('SELECT * FROM workspace_mfa WHERE username=?',(username,)).fetchone()
             if not row or bool(row['active'])==enroll or (enroll and row['expires']<=time.time()):return False
             try:secret=self.cipher.decrypt(row['secret'].encode()).decode()

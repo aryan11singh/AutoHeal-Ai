@@ -173,7 +173,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
         yield
         process=app.state.operations.extensions.get('process_lab')
         if process:await run_in_threadpool(process.close)
-    app=FastAPI(title='AutoHeal AI API',version='15.0.0',docs_url=None,redoc_url=None,lifespan=lifespan)
+    app=FastAPI(title='AutoHeal AI API',version='23.0.0',docs_url=None,redoc_url=None,lifespan=lifespan)
     failed_auth=WindowLimiter(10,900)
     auth_flow=WindowLimiter(20,60)
     expensive=WindowLimiter(30,60)
@@ -193,7 +193,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
         web_role=await run_in_threadpool(web.role,request) if web else None
         if web and path!='/healthz' and not web.secure_transport(request):error=JSONResponse({'error':'Web authentication requires permitted direct transport.'},status_code=403)
         workspace_api=path.startswith('/api/workspace/') or path in ('/workspace/','/workspace/agent')
-        workspace_agent=workspace_registration and path in ('/api/workspace/telemetry','/api/workspace/recovery/claim','/api/workspace/recovery/result') and request.method=='POST'
+        workspace_agent=workspace_registration and path in ('/api/workspace/telemetry','/api/workspace/traces','/api/workspace/recovery/claim','/api/workspace/recovery/result') and request.method=='POST'
         if error is None and path!='/healthz' and not (oidc_config and path in auth_paths) and not (web and path in web.paths):
             if workspace_agent:
                 role='workspace_agent'
@@ -225,7 +225,7 @@ def create_fastapi_app(db_path=BASE/'autoheal.db',operator_password=None,databas
                     elif workspace_api and not is_workspace:error=RedirectResponse('/login',status_code=302) if role=='anonymous' and path=='/workspace/' else JSONResponse({'error':'Workspace sign-in required.'},status_code=401 if role=='anonymous' else 403)
                     elif error is None and not web_role and path in ('/','/react/','/react','/classic/'):error=RedirectResponse('/login',status_code=302)
                     elif error is None and role=='anonymous':error=JSONResponse({'error':'Sign in required.'},status_code=401)
-                    if error is None and is_workspace and ':member:' in web_role and request.method=='POST' and not (web_role.endswith(':operator') and path in ('/api/workspace/simulate','/api/workspace/logs')) and path!='/auth/logout':error=JSONResponse({'error':'Owner access required.'},status_code=403)
+                    if error is None and is_workspace and ':member:' in web_role and request.method=='POST' and not (web_role.endswith(':operator') and path in ('/api/workspace/simulate','/api/workspace/logs')) and path not in ('/auth/logout','/api/workspace/mfa/start','/api/workspace/mfa/confirm','/api/workspace/security/recovery-codes'):error=JSONResponse({'error':'Owner access required.'},status_code=403)
                     if error is None and web_role and request.method=='POST' and request.headers.get('origin')!=str(request.base_url).rstrip('/'):
                         error=JSONResponse({'error':'Same-origin session write required.'},status_code=403)
                 elif valid:role=username

@@ -2,11 +2,20 @@
 
 **Intelligent AIOps platform for anomaly detection, incident investigation and controlled software recovery.**
 
-[![CI and staging](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml/badge.svg?branch=release/v20-intelligence)](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml) ![Release](https://img.shields.io/badge/release-v20-2563eb) ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688) ![React](https://img.shields.io/badge/frontend-React-149eca) ![PyTorch](https://img.shields.io/badge/ML-PyTorch-ee4c2c)
+[![CI and staging](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml/badge.svg?branch=release/v23-enterprise-platform)](https://github.com/aryan11singh/AutoHeal-Ai/actions/workflows/tests.yml) ![Release](https://img.shields.io/badge/release-v23-2563eb) ![FastAPI](https://img.shields.io/badge/backend-FastAPI-009688) ![React](https://img.shields.io/badge/frontend-React-149eca) ![PyTorch](https://img.shields.io/badge/ML-PyTorch-ee4c2c)
 
 AutoHeal AI combines application telemetry, machine learning, deep learning, incident investigation and human-approved recovery. It helps operators detect abnormal behavior, inspect evidence, estimate next-sample failure risk and validate an isolated repair. AI output has no authority to execute arbitrary code or approve recovery.
 
-**Release status:** v20 workspace intelligence release. [Previously verified v19 CI: 8/8 jobs passed](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52701870722). See this branch’s CI badge for v20 validation. This is not independent production certification.
+**Release status:** v23 combined infrastructure, account security and controlled intelligence release. See the branch CI workflow for actual test status. This is not independent production certification.
+
+
+## v21–v23 enterprise additions
+
+- **v21 — Infrastructure:** bounded authenticated trace ingestion (per server), observed cross-service dependencies, latency/error summaries and in-app alerts; disposable single-replica Kubernetes staging with non-root containers and health probes. The OTLP JSON file adapter `trace_export.py` forwards selected span metadata only (hex trace/span IDs). It is not a full OTLP collector or Kubernetes production deployment.
+- **v22 — Account security:** workspace owner/member TOTP MFA, one-time recovery codes (stored as hashes), password reset and session invalidation, owner-only server API key rotation. Recovery codes are shown only at generation; reset revokes all prior codes and requires MFA re-enrollment. Keep `AUTOHEAL_MFA_KEY` private and backed up. No email delivery is needed or implemented.
+- **v23 — Controlled intelligence:** per-server remote recovery enable/cooldown policies (owner MFA required), private investigation JSON export, offline chronological candidate evaluation (`train_candidate.py`), and review-only GitHub draft PR helper (`github_repair_draft.py`). Candidates are never promoted automatically; PR creation requires an authorized existing branch, authenticated GitHub CLI and explicit execution. No production deployment or arbitrary remote code execution is implied.
+
+New endpoints: `POST /api/workspace/traces` (server key), `GET /api/workspace/operations` (workspace session), `POST /api/workspace/security/recovery-codes` (MFA session), `GET/POST /workspace/recover-account` and `GET/POST /api/workspace/recovery/policy`. Server credentials are rotated from the workspace dashboard. Tests cover separate workspaces, old keys, MFA recovery and policy restrictions. External notification delivery, shared sessions/HA, real customer validation, managed Kubernetes and independent security audits remain deployment-specific.
 
 ## Features
 
@@ -33,7 +42,7 @@ The database includes viewer accounts; protect database backups as sensitive dat
 HTTP is accepted only on loopback; other web access requires HTTPS.
 API Basic Auth remains supported. Web accounts are opt-in (`AUTOHEAL_WEB_AUTH=1`)
 and mutually exclusive with Keycloak SSO. For enterprise deployment prefer managed SSO
-and gateway/shared abuse controls; local login does not provide email verification, password recovery or multi-worker session sharing. Workspace owner MFA is opt-in in v19.
+and gateway/shared abuse controls; local login does not provide email verification, email-based password recovery or multi-worker session sharing. Workspace owner and member TOTP MFA is opt-in; MFA-verified accounts can generate single-use offline recovery codes.
 For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login. For public synthetic-data demos only, set AUTOHEAL_DEMO_SHORT_VIEWER_PASSWORD=1 to permit 6+ character self-registered viewer passwords. Operator and configured service credentials still require 12+ characters; leave this option unset for non-demo deployments.
 
 ## Private operator workspaces (opt-in)
