@@ -33,8 +33,7 @@ The database includes viewer accounts; protect database backups as sensitive dat
 HTTP is accepted only on loopback; other web access requires HTTPS.
 API Basic Auth remains supported. Web accounts are opt-in (`AUTOHEAL_WEB_AUTH=1`)
 and mutually exclusive with Keycloak SSO. For enterprise deployment prefer managed SSO
-and gateway/shared abuse controls; local login does not provide email verification,
-password recovery, MFA, or multi-worker session sharing.
+and gateway/shared abuse controls; local login does not provide email verification, password recovery or multi-worker session sharing. Workspace owner MFA is opt-in in v19.
 For a public demo deployment behind an HTTPS-terminating proxy (such as Render), set AUTOHEAL_WEB_AUTH=1, AUTOHEAL_TRUST_TLS_PROXY=1, and keep AUTOHEAL_LOCAL_SHORT_PASSWORD unset. Use a private 12+ character operator password and PostgreSQL. The root and React dashboard redirect to the login form; account creation grants viewer access to shared demo telemetry only. Do not ingest private production data into a public self-registration demo. Internal health probes do not require login. For public synthetic-data demos only, set AUTOHEAL_DEMO_SHORT_VIEWER_PASSWORD=1 to permit 6+ character self-registered viewer passwords. Operator and configured service credentials still require 12+ characters; leave this option unset for non-demo deployments.
 
 ## Private operator workspaces (opt-in)
@@ -44,7 +43,19 @@ Register up to 10 server records per demo workspace; copy the one-time API key s
 
     python workspace_agent.py --cloud https://YOUR-SERVICE --probe http://127.0.0.1:8080/health --interval 60
 
-The agent collects local CPU/memory, probe latency and a rolling probe failure percentage. It sends only numeric metrics using HTTPS, rejects redirects, and cannot execute remote commands. Set the correct loopback health endpoint for your application. Each workspace has a private server list, telemetry, incidents and audit. Key hashes are stored, and keys can be revoked. Live observations are investigation-only. Simulations support approval, rollback testing and isolated recovery. Rolling retention: 1,000 samples, 500 audit events, up to 200 incident records. One owner per workspace; member invitations, MFA, email verification, shared production throttling and real-server recovery remain future work. Use only authorized servers and non-sensitive demo telemetry on free hosting.
+The default agent collects local CPU/memory, probe latency and a rolling probe failure percentage, sends numeric metrics using HTTPS and rejects redirects. Optional v19 recovery is separately opt-in. Set the correct loopback health endpoint for your application. Each workspace has a private server list, telemetry, incidents and audit. Key hashes are stored, and keys can be revoked. Live observations are investigation-only. Simulations support approval, rollback testing and isolated recovery. Rolling retention: 1,000 samples, 500 audit events, up to 200 incident records. Each workspace has one owner and optional invited members. Email verification, shared production throttling, independent security review and external production validation remain future work. Use only authorized servers and non-sensitive demo telemetry on free hosting.
+
+## v19 workspace recovery and team access (staged)
+
+Workspace owners can generate one-time invitations and revoke active members. Viewers have read-only access; invited operators can simulate faults and analyze logs. Only owners can register/revoke server keys and approve remote recovery. Invitations expire in 15 minutes.
+
+Configure a private Fernet key in AUTOHEAL_MFA_KEY (never commit it). Owners can enroll TOTP using a compatible authenticator app; enrollment requires the current password and valid code, then sign in again. Store the encryption key securely; key loss or rotation without migration prevents login to enrolled accounts. No self-service MFA recovery is implemented yet.
+
+Remote recovery is OFF by default. Set AUTOHEAL_REMOTE_RECOVERY=1 only after staging validation and MFA setup. The owner must use an MFA-verified session to propose and approve an expiring restart. An outbound opt-in Linux agent claims the job once using its registered server key. Local Docker container IDs are immutable, preselected by the server administrator; containers must have com.autoheal.recovery=enabled and not be privileged. The agent uses only a local Docker socket and fixed restart/stop/start operations. Configure a private persistent journal. Docker socket access is privileged; run only on explicitly authorized isolated hosts and protect the journal and key.
+
+    python workspace_agent.py --cloud https://YOUR-SERVICE --probe http://127.0.0.1:8080/health --recovery-container FULL_LOCAL_CONTAINER_ID --recovery-journal /private/autoheal-journal.db
+
+Optional --rollback-container FULL_LOCAL_STANDBY_ID enables health-verified standby fallback when the restart fails. The administrator must configure matching health endpoint/networking and state compatibility. A failed or unknown result requires manual investigation; a lost claim is never retried automatically. Unknown and rolled-back jobs block further jobs for that server record until the administrator verifies the local service and re-enrolls. Revocation or disabling remote recovery prevents future claims, not an already-claimed operation. Stop the local agent to prevent future local execution. Agent outcomes are agent-reported, not independent attestation. Do not use on real workloads without security review. GitHub Actions disposable Docker acceptance exercises both restart and rollback; actual customer infrastructure remains unverified.
 
 ## Architecture
 
@@ -75,7 +86,7 @@ flowchart LR
 | Storage | SQLite, PostgreSQL |
 | Infrastructure | Docker Compose, NGINX TLS, Keycloak, Prometheus, Grafana, GitHub Actions |
 
-## Quick start - Windows
+## Quick start — Windows
 
 Prerequisites: Python 3.12 or 3.13, Node.js 22 with npm, and Git. Docker and Ollama are optional for the basic dashboard.
 
@@ -157,7 +168,7 @@ These metrics come from held-out research or controlled lab benchmarks, **not me
 
 The temporal candidate increased recall from 47.44% to 56.41% while precision decreased from 97.37% to 83.02%. Both checkpoints remain available. The historical HDFS sample has 104,815 log rows and 7,940 labeled block sessions. The BERT encoder uses bounded local PyTorch and safetensors without the former vulnerable Transformers dependency.
 
-Reports: [Model registry](models/registry.json) � [Advanced metrics](models/advanced/advanced_model_report.json) � [Temporal candidate](models/bert-temporal/temporal_report.json) � [Measured latency](models/measured_latency.json) � [BGL benchmark](models/bgl_alert_report.json).
+Reports: [Model registry](models/registry.json) · [Advanced metrics](models/advanced/advanced_model_report.json) · [Temporal candidate](models/bert-temporal/temporal_report.json) · [Measured latency](models/measured_latency.json) · [BGL benchmark](models/bgl_alert_report.json).
 
 ## Security
 
@@ -200,7 +211,7 @@ Reports: [Model registry](models/registry.json) � [Advanced metrics](models/ad
 
 | Verified check | Result |
 |---|---|
-| GitHub Actions on merged `main` | **8/8 passed** - [Run 52258134721](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52258134721) |
+| GitHub Actions on merged `main` | **8/8 passed** — [Run 52258134721](https://github.com/aryan11singh/AutoHeal-Ai/actions/runs/52258134721) |
 | Local regression | 60 passed, 1 PostgreSQL-only skip, zero failures |
 | Security-specific tests | 6/6 passed |
 | Local read load | 200 requests, concurrency 8, zero errors, p95 132.79 ms |
@@ -212,32 +223,31 @@ CI exercises disposable Docker/PostgreSQL deployment and restore, browser, TLS, 
 
 ```text
 AutoHeal-Ai/
-��� frontend/                React console
-��� static/                  Classic console
-��� fastapi_app.py / asgi.py  Native API and deployment
-��� app.py / storage.py       Shared operations and persistence
-��� security_controls.py      Strict JSON and rate limiting
-��� advisor.py                Private Ollama integration
-��� code_repair_lab.py        Trusted fixture repair pipeline
-��� process_lab.py            Owned-process recovery
-��� advanced_ml.py            Advanced model training
-��� local_bert.py             Local BERT encoder
-��� models/                  Checkpoints and evaluation reports
-��� datasets/                Safe aggregate and measured lab artifacts
-��� deployment/              TLS/identity configuration
-��� monitoring/              Prometheus/Grafana
-��� docs/                    Engineering documentation
-��� tests/                   Regression and security tests
-��� .github/workflows/        Automated staging acceptance
+├── frontend/                React console
+├── static/                  Classic console
+├── fastapi_app.py / asgi.py  Native API and deployment
+├── app.py / storage.py       Shared operations and persistence
+├── security_controls.py      Strict JSON and rate limiting
+├── advisor.py                Private Ollama integration
+├── code_repair_lab.py        Trusted fixture repair pipeline
+├── process_lab.py            Owned-process recovery
+├── advanced_ml.py            Advanced model training
+├── local_bert.py             Local BERT encoder
+├── models/                  Checkpoints and evaluation reports
+├── datasets/                Safe aggregate and measured lab artifacts
+├── deployment/              TLS/identity configuration
+├── monitoring/              Prometheus/Grafana
+├── docs/                    Engineering documentation
+├── tests/                   Regression and security tests
+└── .github/workflows/        Automated staging acceptance
 ```
 
 ## Documentation
 
 - [Production readiness and runbook](docs/PRODUCTION_READINESS.md)
 - [Deployment acceptance](docs/DEPLOYMENT_ACCEPTANCE.md)
-- [Technical report - earlier design and research context](docs/TECHNICAL_REPORT.md)
+- [Technical report — earlier design and research context](docs/TECHNICAL_REPORT.md)
 - [v15 local validation](docs/V15_LOCAL_VALIDATION.md)
 - [Preserved v15 release branch](https://github.com/aryan11singh/AutoHeal-Ai/tree/release/v15-enterprise)
 
 **Production boundary:** real enterprise rollout requires organization-approved targets, authorized telemetry and labeled outcomes, calibrated alerts, representative load and soak testing, independent security review, backup/restore controls and change approval. Keep the recovery lab isolated; do not expose it directly to the public Internet. No real company service has been repaired by this project.
-

@@ -13,6 +13,8 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse
 from storage import Store
 from security_controls import WindowLimiter
+from workspace_mfa import MFA
+import workspace_team
 
 COOKIE = 'autoheal_web'
 TTL = 1800
@@ -37,10 +39,11 @@ def render_page(signup=False, message='', status=200, minimum=12, workspace=Fals
     if not signup and workspace_enabled:note='Sign in with your operator workspace, administrator or viewer account.'
     if workspace:note = 'Your private workspace, servers and telemetry. Choose a password of at least 12 characters.'
     if signup and minimum==6:note += ' Choose at least 6 characters; a longer password is recommended.'
+    otp_field = '<label for="otp">Authenticator code (if enabled)</label><input id="otp" name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6">' if workspace_enabled and not signup else ''
     password_min = f'minlength="{minimum}"' if signup else ''
     html = f"""<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} | AutoHeal AI</title><style>
     *{{box-sizing:border-box}}body{{margin:0;background:#0a101b;color:#edf3ff;font:16px system-ui,sans-serif;min-height:100vh;display:grid;place-items:center;padding:24px}}main{{max-width:440px;width:100%;background:#131d2d;border:1px solid #26364e;border-radius:18px;padding:36px;box-shadow:0 24px 70px #0005}}.brand{{display:flex;align-items:center;gap:12px;font-weight:700;font-size:20px}}.mark{{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:#5bc5ec;color:#071424;font-size:22px}}h1{{font-size:28px;margin:32px 0 8px}}p{{color:#a9bad0;line-height:1.6}}form{{display:grid;gap:10px;margin:24px 0}}label{{font-size:14px;font-weight:600}}input{{background:#0a1322;border:1px solid #3b4d66;color:#edf3ff;border-radius:8px;padding:13px;font:inherit;margin-bottom:8px;width:100%}}button{{background:#5bc5ec;color:#071424;border:0;border-radius:8px;font:inherit;font-weight:700;padding:13px;cursor:pointer}}a{{color:#79d1f4}}button:focus-visible,input:focus-visible,a:focus-visible{{outline:3px solid #e0baff;outline-offset:3px}}.message{{color:#ffc4be;background:#39242c;padding:12px;border-radius:8px}}.foot{{font-size:14px;text-align:center}} 
-    </style></head><body><main><div class="brand"><span class="mark" aria-hidden="true">A</span>AutoHeal AI</div><h1>{title}</h1><p>{note}</p>{f'<p class="message" role="alert">{escape(message)}</p>' if message else ''}<form method="post" action="{action}">{workspace_field}<label for="username">Username</label><input id="username" name="username" autocomplete="username" maxlength="64" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="{'new-password' if signup else 'current-password'}" {password_min} maxlength="{maximum}" required>{confirm}<button type="submit">{'Create workspace' if workspace else 'Create account' if signup else 'Sign in'}</button></form><p class="foot">{alternate}</p>{workspace_link}</main></body></html>"""
+    </style></head><body><main><div class="brand"><span class="mark" aria-hidden="true">A</span>AutoHeal AI</div><h1>{title}</h1><p>{note}</p>{f'<p class="message" role="alert">{escape(message)}</p>' if message else ''}<form method="post" action="{action}">{workspace_field}<label for="username">Username</label><input id="username" name="username" autocomplete="username" maxlength="64" required><label for="password">Password</label><input id="password" name="password" type="password" autocomplete="{'new-password' if signup else 'current-password'}" {password_min} maxlength="{maximum}" required>{confirm}{otp_field}<button type="submit">{'Create workspace' if workspace else 'Create account' if signup else 'Sign in'}</button></form><p class="foot">{alternate}</p>{workspace_link}</main></body></html>"""
     return HTMLResponse(html, status_code=status)
 
 
@@ -50,12 +53,14 @@ class WebAuth:
         self.store = Store(path, database_url)
         self.passwords = passwords
         self.workspace_registration = workspace_registration
-        self.paths = set(self.paths) | ({'/workspace/signup'} if workspace_registration else set())
+        self.paths = set(self.paths) | ({'/workspace/signup','/workspace/join'} if workspace_registration else set())
         self.local_short_password = local_short_password
         self.minimum = 6 if local_short_password or demo_short_viewer_password else 12
         with self.store.connect() as db:
             db.execute('CREATE TABLE IF NOT EXISTS web_users (username TEXT PRIMARY KEY, salt TEXT NOT NULL, password_hash TEXT NOT NULL)')
             db.execute('CREATE TABLE IF NOT EXISTS workspace_accounts (username TEXT PRIMARY KEY, workspace_id TEXT UNIQUE NOT NULL, workspace_name TEXT NOT NULL)')
+        self.mfa = MFA(self.store) if workspace_registration else None
+        workspace_team.initialize(self.store)
         self.sessions = {}
         self.lock = Lock()
         self.attempts = WindowLimiter(10, 60)
@@ -77,7 +82,7 @@ class WebAuth:
                 db.execute('INSERT INTO workspace_accounts(username,workspace_id,workspace_name) VALUES(?,?,?)',(name,secrets.token_hex(16),workspace))
             return added
 
-    def authenticate(self, name, password):
+    def authenticate(self, name, password, otp=''):
         if len(password) < self.minimum:return None
         if name in ('operator', 'viewer') and name in self.passwords:
             return name if hmac.compare_digest(password.encode(), self.passwords[name].encode()) else None
@@ -86,18 +91,38 @@ class WebAuth:
         digest = hash_password(password, row['salt'] if row else self.dummy_salt)
         if not row or not hmac.compare_digest(digest, row['password_hash']):return None
         if row['workspace_id']:
-            return 'workspace:'+row['workspace_id'] if self.workspace_registration and len(password)>=12 else None
+            if not self.workspace_registration or len(password)<12:return None
+            if self.mfa.active(name):
+                return 'workspace:'+row['workspace_id']+':mfa' if self.mfa.verify(name,otp) else None
+            return 'workspace:'+row['workspace_id']
+        with self.store.connect() as db:
+            member=db.execute('SELECT workspace_id,role,revoked FROM workspace_members WHERE username=?',(name,)).fetchone()
+        if member:
+            return 'workspace:'+member['workspace_id']+':member:'+name+':'+member['role'] if self.workspace_registration and not member['revoked'] and len(password)>=12 else None
         return 'viewer'
 
     def role(self, request):
-        token = request.cookies.get(COOKIE, '')
-        if not re.fullmatch(r'[A-Za-z0-9_-]{43}', token):
-            return None
+        token=request.cookies.get(COOKIE,'')
+        if not re.fullmatch(r'[A-Za-z0-9_-]{43}',token):return None
         with self.lock:
-            record = self.sessions.get(token)
-            if record and record[1] > time.monotonic():
-                return record[0]
-            self.sessions.pop(token, None)
+            record=self.sessions.get(token)
+            if not record or record[1]<=time.monotonic():
+                self.sessions.pop(token,None);return None
+        role=record[0];valid=True
+        if role.startswith('workspace:') and self.mfa:
+            wid=role.split(':')[1]
+            with self.store.connect() as db:
+                if ':member:' in role:
+                    _,_,_,name,kind=role.split(':')
+                    member=db.execute('SELECT role,revoked FROM workspace_members WHERE username=? AND workspace_id=?',(name,wid)).fetchone()
+                    valid=bool(member and not member['revoked'] and member['role']==kind)
+                else:
+                    owner=db.execute('SELECT username FROM workspace_accounts WHERE workspace_id=?',(wid,)).fetchone()
+                    valid=bool(owner)
+            if valid and ':member:' not in role:valid=not self.mfa.active(owner['username']) or role.endswith(':mfa')
+        with self.lock:
+            if valid and self.sessions.get(token)==record and record[1]>time.monotonic():return role
+            self.sessions.pop(token,None)
         return None
 
     def revoke(self, request):
@@ -117,17 +142,21 @@ class WebAuth:
     def routes(self, app):
         def page(signup=False,message='',status=200,workspace=False):
             return render_page(signup,message,status,12 if workspace else self.minimum,workspace,self.workspace_registration)
+        def join_page(message='',status=200):
+            html=render_page(True,message,status,12,True,False).body.decode()
+            html=html.replace('Create operator workspace','Join workspace').replace('/workspace/signup','/workspace/join').replace('Workspace name','Invitation token').replace('name="workspace"','name="invite"').replace('Create workspace','Join workspace')
+            return HTMLResponse(html,status_code=status)
         @app.get('/login', include_in_schema=False)
         async def login_page(request: Request):
-            role=self.role(request)
+            role=await run_in_threadpool(self.role,request)
             return RedirectResponse('/workspace/' if role.startswith('workspace:') else '/react/', status_code=303) if role else page()
 
         @app.get('/signup', include_in_schema=False)
         async def signup_page():
             return page(True)
 
-        async def submit(request, signup, workspace=False):
-            def form(message='',status=200):return page(signup,message,status,workspace)
+        async def submit(request, signup, workspace=False, joining=False):
+            def form(message='',status=200):return join_page(message,status) if joining else page(signup,message,status,workspace)
             if request.headers.get('origin') != str(request.base_url).rstrip('/') or request.headers.get('sec-fetch-site') == 'cross-site':
                 return form('Same-origin form required.', 403)
             peer = request.client.host if request.client else 'unknown'
@@ -143,7 +172,10 @@ class WebAuth:
                     return form('Form too large.', 413)
             try:
                 values = parse_qs(body.decode('utf-8'), strict_parsing=True, keep_blank_values=True, max_num_fields=4, errors='strict')
-                if set(values) != ({'username','password','confirm','workspace'} if workspace else {'username','password','confirm'} if signup else {'username','password'}) or any(len(v)!=1 for v in values.values()):
+                expected=({'username','password','confirm','workspace'} if workspace else {'username','password','confirm'} if signup else {'username','password'})
+                if joining:expected={'username','password','confirm','invite'}
+                if not signup and self.workspace_registration and 'otp' in values:expected.add('otp')
+                if set(values) != expected or any(len(v)!=1 for v in values.values()):
                     raise ValueError()
                 name = values['username'][0].strip().lower()
                 password = values['password'][0]
@@ -151,15 +183,20 @@ class WebAuth:
                     raise ValueError()
                 workspace_name=values['workspace'][0].strip() if workspace else None
                 if workspace and (not workspace_name or len(workspace_name)>80 or any(ord(c)<32 for c in workspace_name)):raise ValueError()
-                if signup and (name in RESERVED or len(password)<(12 if workspace else self.minimum) or password!=values['confirm'][0]):
+                if signup and (name in RESERVED or len(password)<(12 if workspace or joining else self.minimum) or password!=values['confirm'][0]):
                     raise ValueError()
             except (ValueError, UnicodeError):
-                return form('Check username, workspace name, password and confirmation. Use at least '+str(12 if workspace else self.minimum)+' characters when registering.',400)
+                return form('Check username, workspace name, password and confirmation. Use at least '+str(12 if workspace or joining else self.minimum)+' characters when registering.',400)
             if signup:
+                if joining:
+                    salt=secrets.token_hex(16)
+                    hashed=await run_in_threadpool(hash_password,password,salt)
+                    if not await run_in_threadpool(workspace_team.join,self.store,name,salt,hashed,values['invite'][0]):return form('Invalid invite or unavailable username.',400)
+                    return RedirectResponse('/login',status_code=303)
                 if not await run_in_threadpool(self.register, name, password, workspace_name):
                     return form('Account could not be created. Choose another username.',400)
                 return RedirectResponse('/login', status_code=303)
-            role = await run_in_threadpool(self.authenticate, name, password)
+            role = await run_in_threadpool(self.authenticate, name, password, values.get('otp',[''])[0])
             if not role:
                 return page(False, 'Invalid username or password.', 401)
             self.revoke(request)
@@ -179,6 +216,10 @@ class WebAuth:
             return await submit(request, True)
 
         if self.workspace_registration:
+            @app.get('/workspace/join',include_in_schema=False)
+            async def join_get():return join_page()
+            @app.post('/workspace/join',include_in_schema=False)
+            async def join_post(request:Request):return await submit(request,True,joining=True)
             @app.get('/workspace/signup', include_in_schema=False)
             async def workspace_signup_page():return page(True,workspace=True)
             @app.post('/workspace/signup', include_in_schema=False)
@@ -186,10 +227,9 @@ class WebAuth:
 
         @app.post('/auth/logout', include_in_schema=False)
         async def logout(request: Request):
-            if request.headers.get('origin') != str(request.base_url).rstrip('/') or not self.role(request):
+            if request.headers.get('origin') != str(request.base_url).rstrip('/') or not await run_in_threadpool(self.role,request):
                 return JSONResponse({'error':'Same-origin authenticated logout required.'}, status_code=403)
             self.revoke(request)
             response = JSONResponse({'status':'signed_out'})
             response.delete_cookie(COOKIE, httponly=True, secure=request.url.scheme=='https', samesite='strict')
             return response
-
